@@ -1,0 +1,36 @@
+# Generated projects, local assets and configuration
+/data/
+/runtime/
+/vendor/
+*.sqlite*
+*.db*
+*.log
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+models.json
+*.safetensors
+*.ckpt
+*.pt
+*.onnx
+*.zip
+
+# Build products and developer environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+node_modules/
+/static/app.js
+/static/app.js.LEGAL.txt
+/static/app.js.map
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
