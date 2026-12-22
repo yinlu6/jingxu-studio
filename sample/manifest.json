@@ -1,0 +1,244 @@
+{
+  "title": "Big Buck Bunny",
+  "credit": "(c) copyright 2008, Blender Foundation / www.bigbuckbunny.org",
+  "license": "CC BY 3.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+  "source": "https://peach.blender.org/about/",
+  "download": "https://media.w3.org/2010/05/bunny/movie.mp4",
+  "notes": "Blender Foundation 2008 年开放电影原片节选，24 帧/秒。按剪切点连续截取 8 镜，保留原声，无对白。中文分镜根据画面补写，未经人工复核。仅用于流程演示，不计入训练或独立评测。",
+  "shots": [
+    {
+      "title": "树荫下的蓝天",
+      "description": "树叶从画面两角探入。大兔子从画面下方走近，仰起头，随后把脸转向一侧。",
+      "start": 56.083333,
+      "end": 60.666667,
+      "video": "01.mp4",
+      "firstFrame": "01-in.jpg",
+      "image": "01.jpg",
+      "lastFrame": "01-out.jpg",
+      "scene": "树下草地",
+      "characters": [
+        "大兔子"
+      ],
+      "props": [],
+      "camera": "低机位仰拍",
+      "dialogue": "",
+      "speaker": "",
+      "startFrame": 1346,
+      "endFrame": 1456,
+      "imageFrame": 1423,
+      "sha256": {
+        "01.mp4": "84a0d6b5cf8c1807578faf17fd45d243d4f23cd6f29fca3108f8552be22bcbd1",
+        "01-in.jpg": "7640dbb8c2c10e5726aeefd9b5762a578107056b9968c113f0d87138c5886eaa",
+        "01.jpg": "cf384cd5f6621f5b2fbfbb857bd2dfeb1b06fc06917c261e752b808f4414e55e",
+        "01-out.jpg": "f489265b474d24f6e72fef50d364f0c47b39e1f2b7cbc9b8a14a76b7b8b69f11"
+      }
+    },
+    {
+      "title": "转过头来",
+      "description": "大兔子嘴角上扬，眨了眨眼睛，从侧面转向镜头。画面右上方是树叶。",
+      "start": 60.666667,
+      "end": 63.791667,
+      "video": "02.mp4",
+      "firstFrame": "02-in.jpg",
+      "image": "02.jpg",
+      "lastFrame": "02-out.jpg",
+      "scene": "树下草地",
+      "characters": [
+        "大兔子"
+      ],
+      "props": [],
+      "camera": "正侧面近景",
+      "dialogue": "",
+      "speaker": "",
+      "startFrame": 1456,
+      "endFrame": 1531,
+      "imageFrame": 1525,
+      "sha256": {
+        "02.mp4": "b184530e65c3519f318d5f38692698cf95ca01d7bf9161db84ed2ef9ccb62d68",
+        "02-in.jpg": "f9b740c842adaabcc618aa856fadfde3751fd78458081436e03e008279e9401e",
+        "02.jpg": "b20000990fb04e8eab3aad4c20718f0bacdd9c8e8798beaae6f59577a22eff46",
+        "02-out.jpg": "e931ba2f219c24e01798b2386147e4b4da6e79aa1523a4cc5d0c904ed35ba97a"
+      }
+    },
+    {
+      "title": "俯身闻花",
+      "description": "白花占据前景。大兔子从右后方的树旁跑近，张开双臂，把鼻子凑到花朵上。",
+      "start": 63.791667,
+      "end": 69.416667,
+      "video": "03.mp4",
+      "firstFrame": "03-in.jpg",
+      "image": "03.jpg",
+      "lastFrame": "03-out.jpg",
+      "scene": "树下草地",
+      "characters": [
+        "大兔子"
+      ],
+      "props": [
+        "花丛"
+      ],
+      "camera": "花丛低机位",
+      "dialogue": "",
+      "speaker": "",
+      "startFrame": 1531,
+      "endFrame": 1666,
+      "imageFrame": 1628,
+      "sha256": {
+        "03.mp4": "10d8788be396058338a4b367e654ea88d89b4d76889e28fcba0ab85e0f6ec2f7",
+        "03-in.jpg": "28b0170beefdb2f235513167a33b47a3bd38caf957e1d6b3a334dc0ed9194595",
+        "03.jpg": "a8c33fcd8ff82cee619a80050be34a8ee2d13eef6a21dcf624dc2adf8a3788a9",
+        "03-out.jpg": "e0490fe59db0e0b610776a81d017666496aa5c0f55cad4f694e00136489bffad"
+      }
+    },
+    {
+      "title": "张开双臂",
+      "description": "大兔子背对镜头，身体向前探，两臂向两侧伸开，白色短尾巴朝着镜头。",
+      "start": 69.416667,
+      "end": 71.291667,
+      "video": "04.mp4",
+      "firstFrame": "04-in.jpg",
+      "image": "04.jpg",
+      "lastFrame": "04-out.jpg",
+      "scene": "树下草地",
+      "characters": [
+        "大兔子"
+      ],
+      "props": [],
+      "camera": "背面全景",
+      "dialogue": "",
+      "speaker": "",
+      "startFrame": 1666,
+      "endFrame": 1711,
+      "imageFrame": 1680,
+      "sha256": {
+        "04.mp4": "1a8ca6ff44df8d71ac79d399120f63923044ae7785d58fbab66cae4a08ca9cb0",
+        "04-in.jpg": "b5aa4d1f0554ddb576b71dad889d7856a07332248d699ae6ef344ab07a74e2c3",
+        "04.jpg": "dcf39e7387e8b7231b245dbc800f1b2875ae68d56c9344bb7e60881b004bbedd",
+        "04-out.jpg": "f1426f4f88bdbf31c30726f2a808c89095c55043e6571ceba60f2d12a3d3e3ee"
+      }
+    },
+    {
+      "title": "树上俯看",
+      "description": "一只棕色小动物伏在树枝上。镜头越过它的肩头往下看，大兔子仍俯身朝向花丛，红苹果挂在右上方。",
+      "start": 71.291667,
+      "end": 73.458333,
+      "video": "05.mp4",
+      "firstFrame": "05-in.jpg",
+      "image": "05.jpg",
+      "lastFrame": "05-out.jpg",
+      "scene": "树冠与草地",
+      "characters": [
+        "大兔子",
+        "树上小动物"
+      ],
+      "props": [
+        "花丛",
+        "红苹果"
+      ],
+      "camera": "过肩俯拍",
+      "dialogue": "",
+      "speaker": "",
+      "startFrame": 1711,
+      "endFrame": 1763,
+      "imageFrame": 1726,
+      "sha256": {
+        "05.mp4": "efb86bb2dd91d211fdcef4a0802b2aa5aea8c2f91d15a75ca419ba59fc7914ce",
+        "05-in.jpg": "8cf0d261e2aa3d01ad6aea2c1620b4524387465b7303a994eb39a2f36e28bd46",
+        "05.jpg": "db4db9ac5187205fbe659e374831df0e50ef83eaca7c6ab267ec7e0cb46482fd",
+        "05-out.jpg": "4c7221c28563a43bf06405d8766636277a23ba44ae6d89b2ca1b4343d584d61b"
+      }
+    },
+    {
+      "title": "从花间抬头",
+      "description": "白色花瓣贴近大兔子的鼻尖。它睁开眼睛，从花丛中微微抬起头。",
+      "start": 73.458333,
+      "end": 75.541667,
+      "video": "06.mp4",
+      "firstFrame": "06-in.jpg",
+      "image": "06.jpg",
+      "lastFrame": "06-out.jpg",
+      "scene": "树下草地",
+      "characters": [
+        "大兔子"
+      ],
+      "props": [
+        "花丛"
+      ],
+      "camera": "面部特写",
+      "dialogue": "",
+      "speaker": "",
+      "startFrame": 1763,
+      "endFrame": 1813,
+      "imageFrame": 1809,
+      "sha256": {
+        "06.mp4": "adc46dfc19cb6c1a6e395811c5bf83a4c6b4bb4a0936506fa430894ff9656e2e",
+        "06-in.jpg": "98ee3f6ce811027c2fd805276b567145f6c091e67f75f84b7fc23d91226679ad",
+        "06.jpg": "743c6e4681d5a9400fa954b8f5729e6989fcb152c517137301e236681e323113",
+        "06-out.jpg": "ff8a8c0ae4eb07d7ea5de5fca3b49bada6641b9667134407b49ebd2b9364dcf0"
+      }
+    },
+    {
+      "title": "蝴蝶飞过",
+      "description": "粉紫色蝴蝶从画面左侧飞过大兔子的头顶。大兔子抬起脸，目光随着蝴蝶移动。",
+      "start": 75.541667,
+      "end": 79.958333,
+      "video": "07.mp4",
+      "firstFrame": "07-in.jpg",
+      "image": "07.jpg",
+      "lastFrame": "07-out.jpg",
+      "scene": "树下草地",
+      "characters": [
+        "大兔子",
+        "粉紫蝴蝶"
+      ],
+      "props": [
+        "花丛"
+      ],
+      "camera": "垂直俯拍",
+      "dialogue": "",
+      "speaker": "",
+      "startFrame": 1813,
+      "endFrame": 1919,
+      "imageFrame": 1865,
+      "sha256": {
+        "07.mp4": "1608edec0e49b0ca5eead0bf2ffe45ad0917229c41e493e2448b61ef596b5ea9",
+        "07-in.jpg": "4dd3de185b2e6a38ef2b76c83bd7f42c594f10d85b5754ab4bd653755e0e88f1",
+        "07.jpg": "e87189a641715ebdff247397f42cd082cd98985222a3bb7813eeb490e3644adc",
+        "07-out.jpg": "a2b163b58a3f7eb65267ccb6729b4a1c474b3983760d8872fe7a89eb68d51055"
+      }
+    },
+    {
+      "title": "落下的苹果",
+      "description": "粉紫色蝴蝶飞到草地上的花旁，红苹果从上方落下，砸到蝴蝶后弹开。大兔子弯腰捡起苹果，拿到眼前端详。",
+      "start": 79.958333,
+      "end": 89.75,
+      "video": "08.mp4",
+      "firstFrame": "08-in.jpg",
+      "image": "08.jpg",
+      "lastFrame": "08-out.jpg",
+      "scene": "树下草地",
+      "characters": [
+        "大兔子",
+        "粉紫蝴蝶"
+      ],
+      "props": [
+        "花丛",
+        "红苹果"
+      ],
+      "camera": "正面全景",
+      "dialogue": "",
+      "speaker": "",
+      "startFrame": 1919,
+      "endFrame": 2154,
+      "imageFrame": 2124,
+      "sha256": {
+        "08.mp4": "0c944c1dcbaa01d52de22ce80fcab35aa2859543f2a7a870af6bf73f47d31160",
+        "08-in.jpg": "13b0ecf0f91c5c2eded216ca6fffe47c7eeac826dadc0f10d6f72d37bfb8b2fe",
+        "08.jpg": "8cbc6d95da1077db0a89eb659f4ab923d4205b72503d607e095c1c3d01d6386e",
+        "08-out.jpg": "09fd2badf3aea44b9b28c882070dc921a12d1b0aff90523101d05e2fb64772c2"
+      }
+    }
+  ],
+  "fps": 24,
+  "annotationOrigin": "从原片抽帧复看后由 AI 以中文描述。标题、景别、角色称谓和动作描述为工作标注，未使用原剧本或官方标注。"
+}
