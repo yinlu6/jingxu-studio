@@ -107,12 +107,12 @@ def shot(desc="", **extra):
 
 
 def split_story(story, mode="sentence"):
-    if not isinstance(story, str) or mode not in ("sentence", "paragraph"):
+    if not isinstance(story, str) or mode not in ("sentence", "paragraph", "storyboard"):
         raise ValueError("请提供剧本文本及有效的拆分方式")
 
     # Keep quoted dialogue intact, even when a single speaker uses several sentences.
     def chunks(line):
-        if mode == "paragraph":
+        if mode in ("paragraph", "storyboard"):
             yield line
             return
         quotes = {"“": "”", "「": "」", "『": "』", "‘": "’", '"': '"'}
@@ -142,7 +142,13 @@ def split_story(story, mode="sentence"):
             block = block.strip()
             if not block:
                 continue
-            line = re.fullmatch(r"([^：:\n。！？!?]{1,12})[：:]\s*(.+)", block)
+            visual = None
+            text = block
+            if mode == "storyboard":
+                parts = re.split(r"[｜|]", block, maxsplit=1)
+                if len(parts) == 2:
+                    visual, text = (part.strip() for part in parts)
+            line = re.fullmatch(r"([^：:\n。！？!?]{1,12})[：:]\s*(.+)", text)
             if line:
                 speaker = line[1].strip()
             content = line[2].strip() if line else block
@@ -154,11 +160,17 @@ def split_story(story, mode="sentence"):
                 ('"', '"'),
             ]
             dialogue = (content[1:-1] if quoted else content) if speaker else ""
-            # Do not keep a second copy of a spoken line in the visual prompt
-            # after the creator replaces the description with physical action.
-            result.append(
-                shot(block, speaker=speaker, dialogue=dialogue, prompt="" if speaker else block)
-            )
+            if mode == "storyboard":
+                desc = block
+                if line:
+                    desc = visual or f"{speaker}看向前方，开口说话。"
+                result.append(
+                    shot(desc, speaker=speaker, dialogue=dialogue, prompt="", sourceText=block)
+                )
+            else:
+                result.append(
+                    shot(block, speaker=speaker, dialogue=dialogue, prompt="" if speaker else block)
+                )
             if quoted:
                 speaker = ""
             if len(result) > 1000:

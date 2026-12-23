@@ -49,7 +49,7 @@ function FrameUpload({ last = false }) {
   );
 }
 
-function MatchCut() {
+export function MatchCut() {
   const { p, n, s, media, notify, flush } = useStudio();
   const [busy, wait] = useState(false);
   if (!p.shots[n - 1]?.video) return null;
@@ -125,7 +125,7 @@ export function PicturePanel() {
         <div className="stack">
           <ShotField label="画面提示词" name="prompt" area rows={3} />
           <B icon={ImagePlus} onClick={() => run("model", "image")}>
-            {h.slots.image.url && h.slots.image.model ? "生成关键帧" : "设置自部署生图服务"}
+            {h.slots.image.url && h.slots.image.model ? "生成关键帧" : "设置生图服务"}
           </B>
           {s.sourceRange && (
             <small>

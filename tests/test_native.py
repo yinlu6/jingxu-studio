@@ -23,7 +23,7 @@ def cloud(client, studio, monkeypatch):
     return result.json()
 
 
-@pytest.mark.parametrize("slot", ["video", "speech"])
+@pytest.mark.parametrize("slot", ["image", "video", "speech"])
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -174,3 +174,67 @@ def test_match_cut_uses_trimmed_video_not_old_reference(client, studio, project)
     save(client, project)
     assert client.post(route, json=body).status_code == 409
     assert client.post(route, json=dict(body, rev=project["rev"])).status_code == 422
+
+
+def test_native_image_validation_and_adoption(client, studio, cloud, monkeypatch):
+    calls = []
+
+    def generate(p, shot, model, token, report, check_media, *, url):
+        calls.append((shot["description"], model, token, url))
+        output = dict(kind="image", url="/sample/02.jpg")
+        return {"outputs": {shot["id"]: output}, "model": model}
+
+    monkeypatch.setattr(studio.first_frame, "generate", generate)
+    p = client.post(
+        "/api/create",
+        json=dict(name="雨夜", story="她拉开车门。｜小雨：等等！", mode="storyboard", ratio="9:16"),
+    ).json()
+    s = p["shots"][0]
+    request = dict(pid=p["id"], rev=p["rev"], kind="model", slot="image", shot=s["id"])
+    assert client.post("/api/jobs", json=request).status_code == 409
+    request["expected"] = cloud["image"]
+    assert client.post("/api/jobs", json=request).status_code == 422
+    request["confirmed"] = True
+    assert client.post("/api/jobs", json={**request, "role": "other"}).status_code == 422
+    assert client.post("/api/jobs", json={**request, "shot": "other"}).status_code == 422
+    assert not calls
+    result = run_job(
+        client, p, "model", slot="image", shot=s["id"], confirmed=True, expected=cloud["image"]
+    )["result"]
+    assert calls == [
+        ("她拉开车门。", cloud["image"]["model"], "fixture-only", cloud["image"]["url"])
+    ]
+    assert result["provider"] == "qwen_image"
+    assert client.get("/api/project/" + p["id"]).json() == p
+    s["image"] = result["outputs"][s["id"]]["url"]
+    save(client, p)
+    assert client.get("/api/project/" + p["id"]).json()["shots"][0]["image"] == "/sample/02.jpg"
+
+
+def test_script_flow_keeps_visual_and_dialogue_separate(client):
+    lines = [
+        "街灯亮了。",
+        "她抬起手。｜小雨：“嗨！你也在？”",
+        "他微微点头 | 远: 好久不见。",
+        "旁白：天黑了。",
+    ]
+    data = dict(name="雨", story="\n\n".join(lines), mode="storyboard", ratio="9:16")
+    p = client.post("/api/create", json=data).json()
+    assert p["style"] and p["story"] == data["story"]
+    assert [s["sourceText"] for s in p["shots"]] == lines
+    a, b, c, d = p["shots"]
+    assert a["description"] == lines[0] and not a["speaker"] and not a["dialogue"]
+    assert (b["description"], b["speaker"], b["dialogue"]) == ("她抬起手。", "小雨", "嗨！你也在？")
+    assert (c["description"], c["speaker"], c["dialogue"]) == ("他微微点头", "远", "好久不见。")
+    assert d["dialogue"] == "天黑了。" and "天黑了" not in d["description"] + d["prompt"]
+    assert client.post("/api/create", json={**data, "story": "\n "}).status_code == 422
+
+
+def test_simple_guides(client):
+    html = client.get("/api/guide/optimize").text
+    for label in ["剧本", "画面", "配音", "动作", "成片"]:
+        assert f"<h2>优化{label}</h2>" in html
+    assert "图片模型训练暂未开放" in html
+    assert "用样片体验" in client.get("/api/guide/guide").text
+    assert "专业编辑器" in client.get("/api/guide/advanced").text
+    assert client.get("/api/guide/missing").status_code == 404

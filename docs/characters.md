@@ -1,5 +1,7 @@
 # 角色改稿
 
+在「更多 → 专业编辑器 → 角色素材」中打开角色改稿。
+
 Wan 直接使用当前首帧。在「角色素材」点击「用作首帧」可以选取一张已经定稿的构图。锁定参考图不会自动把角色合成到首帧中。
 
 在「角色素材」点角色照片或「角色改稿」。页面左侧列出各版及当前采用图，点缩略图对比，点大图查看原尺寸。右侧改稿单可以编辑角色提示词、修改意见、新图来源，并上传一张补充参考。草稿保存在本项目的本机历史记录里。
@@ -15,7 +17,7 @@ Wan 直接使用当前首帧。在「角色素材」点击「用作首帧」可�
 
 ## 接入自部署图像服务
 
-在「模型设置 → 高级设置」配置关键帧接口。改稿页点击「生成候选图」，确认实际目标地址、模型名和发送内容后才会发出请求。已排队的请求绑定提交时的项目修订和服务配置。任务完成后，在改稿页点「加入版本对比」，及时存入项目。任务列表只显示当前项目的最近 80 项。
+在「模型设置 → 分镜首帧」选择「自部署 · jingxu/1」并填写接口。千问首帧只按文字生图，角色改稿需要另行导入图片或使用支持参考图的自部署服务。改稿页点击「生成候选图」，确认实际目标地址、模型名和发送内容后才会发出请求。已排队的请求绑定提交时的项目修订和服务配置。任务完成后，在改稿页点「加入版本对比」，及时存入项目。任务列表只显示当前项目的最近 80 项。
 
 沿用 [图像协议](api.md) 的 image 操作。每次发送一个临时镜头，id 为角色资产 ID，image 指向底图，assets 至多含一张补充图，files 包含对应的本地图片编码。prompt 含角色名、提示词和修改意见。项目只附带风格和画幅，不会附带完整剧本、旧视频和其他候选图。服务应按同一个 ID 返回一张图像。结果需要人工选择，旧项目不会自动采用。
 
@@ -26,15 +28,30 @@ Wan 直接使用当前首帧。在「角色素材」点击「用作首帧」可�
 ~~~python
 from core import uid
 
-def imported_character(name, first_url, current_url, first_prompt, current_prompt, feedback, credit):
+
+def imported_character(
+    name, first_url, current_url, first_prompt, current_prompt, feedback, credit
+):
     original = dict(image=first_url, prompt=first_prompt, source="初稿", credit=credit)
     final = dict(
-        image=current_url, prompt=current_prompt, source="导入改稿", base=0,
-        feedback=feedback, credit=credit,
+        image=current_url,
+        prompt=current_prompt,
+        source="导入改稿",
+        base=0,
+        feedback=feedback,
+        credit=credit,
     )
     return dict(
-        id=uid(), type="角色", name=name, tags=name, credit=credit, origin="",
-        image=current_url, prompt=current_prompt, active=1, versions=[original, final],
+        id=uid(),
+        type="角色",
+        name=name,
+        tags=name,
+        credit=credit,
+        origin="",
+        image=current_url,
+        prompt=current_prompt,
+        active=1,
+        versions=[original, final],
     )
 ~~~
 

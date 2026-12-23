@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import first_frame
 import render
 import speech
 import wan
@@ -74,6 +75,7 @@ settings_lock = threading.Lock()
 CLOUD_ENV = "JX_DASHSCOPE_API_KEY"
 session_token = ""
 NATIVE = {
+    "image": ("qwen_image", first_frame, (first_frame.MODEL,)),
     "speech": ("qwen", speech, speech.MODELS),
     "video": ("wan", wan, (wan.MODEL,)),
 }
@@ -219,6 +221,10 @@ def create(body: dict):
     else:
         require_fields(body, name=str)
         p = project(body["name"], body.get("story", ""), body.get("mode", "sentence"))
+        if body.get("mode") == "storyboard":
+            if not p["shots"]:
+                raise ValueError("请至少写一行剧本")
+            p["style"] = "国漫动画风格，电影光影，人物造型清晰"
         if "ratio" in body:
             p["ratio"] = body["ratio"]
     check_project(p)
@@ -435,6 +441,12 @@ def invoke(p, body, report, cfg):
     selected = [] if slot == "plan" else [s] if s else []
     if slot != "plan" and not selected:
         raise ValueError("请选镜头")
+    if cfg.get("provider") == "qwen_image":
+        result = first_frame.generate(
+            p, s, cfg["model"], cloud_token(slot, cfg, body), report, check_media, url=cfg["url"]
+        )
+        result["provider"] = "qwen_image"
+        return result
     if cfg.get("provider") == "wan":
         result = wan.generate(
             p, s, cfg["model"], cloud_token(slot, cfg, body), report, check_media, url=cfg["url"]
@@ -761,15 +773,18 @@ def launch(body: dict):
         raise ValueError("导出任务不使用模型接口")
     p = get(body["pid"], body["rev"])
     if cfg and cfg["provider"] != "custom":
-        if body["slot"] != "video" or cfg["provider"] != "wan":
+        slot = body["slot"]
+        if "role" in body:
+            raise ValueError("角色改稿请使用自部署图像接口或导入候选图")
+        if slot not in ("image", "video"):
             raise ValueError("千问配音请在角色配音页逐句试听后采用")
-        cloud_token("video", cfg, body)
+        cloud_token(slot, cfg, body)
         target = next((s for s in p["shots"] if s["id"] == body.get("shot")), None)
         if not target:
             raise ValueError("请选镜头")
-        if target.get("wanAudio") and body.get("confirmAudio") is not True:
+        if slot == "video" and target.get("wanAudio") and body.get("confirmAudio") is not True:
             raise ValueError("请确认上传本镜配音")
-        wan.validate(p, target, cfg["model"])
+        NATIVE[slot][1].validate(p, target, cfg["model"])
     name = {
         "draft": "预览合成",
         "final": "审定合成",
@@ -828,7 +843,16 @@ def download(name: str):
 
 @app.get("/api/guide/{page}")
 def guide(page: str):
-    if page not in ("guide", "characters", "research", "api", "review", "competitions"):
+    if page not in (
+        "guide",
+        "optimize",
+        "advanced",
+        "characters",
+        "research",
+        "api",
+        "review",
+        "competitions",
+    ):
         raise HTTPException(404)
     return HTMLResponse(
         MarkdownIt("commonmark", {"html": False})

@@ -22,8 +22,8 @@ import {
 } from "lucide-react";
 import { useStudio, sec, pad, tc, cover, B, Badge, UploadBtn, Empty } from "./shared";
 
-function Player() {
-  const { p, s, n, select, media, notify } = useStudio(),
+export function Player({ compact = false }) {
+  const { p, s, n, select, media, notify, voiceLocked } = useStudio(),
     video = useRef(),
     [playing, set] = useState(false),
     [pos, seek] = useState(0),
@@ -72,7 +72,11 @@ function Player() {
   }, [s.id, s.video]);
   useEffect(() => {
     let f = (e) => {
-      if (e.target.closest("input,textarea,select,button") || document.querySelector(".shade"))
+      if (
+        voiceLocked ||
+        e.target.closest("input,textarea,select,button") ||
+        document.querySelector(".shade")
+      )
         return;
       if (e.code === "Space") {
         e.preventDefault();
@@ -87,32 +91,34 @@ function Player() {
   const src = show === "endImage" ? s.endImage : show === "image" ? s.image : cover(s);
   return (
     <div className="player">
-      <div className="playHead">
-        <div className="row">
-          <span className="num">{pad(n + 1)}</span>
-          <h3>{s.title}</h3>
-          <Badge v={s.review} />
+      {!compact && (
+        <div className="playHead">
+          <div className="row">
+            <span className="num">{pad(n + 1)}</span>
+            <h3>{s.title}</h3>
+            <Badge v={s.review} />
+          </div>
+          <div className="switch">
+            {[
+              ["video", "视频"],
+              ["image", "首帧"],
+              ["endImage", "尾帧"],
+            ].map(([k, v]) => (
+              <button
+                className={show === k ? "on" : ""}
+                key={k}
+                onClick={() => {
+                  showFrame(k);
+                  set(false);
+                  seek(0);
+                }}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="switch">
-          {[
-            ["video", "视频"],
-            ["image", "首帧"],
-            ["endImage", "尾帧"],
-          ].map(([k, v]) => (
-            <button
-              className={show === k ? "on" : ""}
-              key={k}
-              onClick={() => {
-                showFrame(k);
-                set(false);
-                seek(0);
-              }}
-            >
-              {v}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
       <div className="screen" onDoubleClick={() => video.current?.requestFullscreen?.()}>
         {clip && s.audio && (
           <audio key={s.audio} ref={audio} src={s.audio} muted={muted} preload="metadata" />
@@ -213,14 +219,16 @@ function Player() {
             video.current.currentTime = t + +s.trim;
           }}
         />
-        <B
-          icon={FastForward}
-          kind={auto ? "lit" : "plain"}
-          title="连续播放相邻视频，含独立音轨。完整混音请导出预览"
-          onClick={() => seq(!auto)}
-        >
-          连播
-        </B>
+        {!compact && (
+          <B
+            icon={FastForward}
+            kind={auto ? "lit" : "plain"}
+            title="连续播放相邻视频，含独立音轨。完整混音请导出预览"
+            onClick={() => seq(!auto)}
+          >
+            连播
+          </B>
+        )}
         <B
           kind="plain"
           icon={muted ? VolumeX : Volume2}
