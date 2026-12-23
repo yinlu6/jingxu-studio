@@ -6,35 +6,42 @@ import os
 import re
 import threading
 import urllib.parse
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from markdown_it import MarkdownIt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import render
+import winvoice
 from core import (
     DATA,
     MEDIA,
     MEDIA_TYPES,
     OUT,
     ROOT,
+    adopt_role,
     audit,
     check_project,
     check_structure,
     db,
     dump,
+    find_role,
     insert,
     local,
+    media_file,
     now,
     project,
     read,
     require_fields,
+    role_draft,
+    role_versions,
     sample,
     setup,
     shot,
@@ -76,7 +83,8 @@ async def guard(request: Request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'"
+        "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; "
+        "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'"
     )
     if not request.url.path.startswith(("/media/", "/sample/")):
         response.headers["Cache-Control"] = "no-store"
@@ -212,6 +220,13 @@ def split(body: dict):
     return split_story(body["story"], body["mode"])
 
 
+@app.post("/api/local-voice")
+def local_voice(body: dict):
+    require_fields(body, text=str, voice=str)
+    wav = winvoice.synthesize(body["text"], body["voice"], body.get("rate", 1.0))
+    return Response(wav, media_type="audio/wav")
+
+
 @app.post("/api/audit")
 def review(body: dict):
     check_structure(body)
@@ -318,7 +333,13 @@ def invoke(p, body, report, cfg):
             k: v for k, v in x.items() if k not in ("candidates", "originalVideo", "originalImage")
         }
         row["prior"] = priors[x["id"]]
-        row["assets"] = [a for a in p["assets"] if a["id"] in x["refs"]]
+        # A shot needs the approved reference, never the artist's private drafts.
+        row.pop("roleReview", None)
+        row["assets"] = [
+            {k: v for k, v in a.items() if k not in ("versions", "roleDraft", "active")}
+            for a in p["assets"]
+            if a["id"] in x["refs"]
+        ]
         if slot != "speech":
             for a in row["assets"]:
                 encode(a["image"])
@@ -410,6 +431,150 @@ def invoke(p, body, report, cfg):
     return {"outputs": returns, "model": cfg["model"]}
 
 
+def role_prompt(asset):
+    d = role_draft(asset)
+    return "\n".join(
+        line
+        for line in (
+            "角色设定图 · " + asset["name"],
+            d["prompt"].strip(),
+            "修改要求\n" + d["feedback"].strip() if d["feedback"].strip() else "",
+            "以底图为身份依据，保留未要求变更的细节。",
+            "第二张图片用于补充造型参考。" if d["reference"] else "",
+        )
+        if line
+    )
+
+
+def role_zip(p, asset, j):
+    draft = role_draft(asset)
+    versions = role_versions(asset)
+    active = asset.get("active", 0)
+    paths = {
+        "original": versions[0]["image"],
+        "active": asset["image"],
+        "base": versions[draft["base"]]["image"],
+        "reference": draft["reference"],
+    }
+    metadata = dict(
+        schema="jingxu/character-brief/1",
+        revision=p["rev"],
+        name=asset["name"],
+        asset=asset["id"],
+        tags=asset.get("tags", ""),
+        ratio=p["ratio"],
+        style=p["style"],
+        activeVersion=active + 1,
+        baseVersion=draft["base"] + 1,
+        originalCredit=versions[0].get("credit", ""),
+        activeCredit=asset.get("credit", ""),
+        baseCredit=versions[draft["base"]].get("credit", ""),
+        credit=draft["credit"],
+        prompt=draft["prompt"],
+        feedback=draft["feedback"],
+        images={},
+    )
+    tmp, final = OUT / (j + ".partial"), OUT / (j + ".zip")
+    try:
+        with zipfile.ZipFile(tmp, "w") as out:
+            filenames = {}
+            for key in ("base", "reference", "original", "active"):
+                url = paths[key]
+                if not url:
+                    continue
+                if url not in filenames:
+                    file = media_file(url, "image")
+                    filenames[url] = key + file.suffix.lower()
+                    out.write(file, filenames[url])
+                metadata["images"][key] = filenames[url]
+            out.writestr("character.json", json.dumps(metadata, ensure_ascii=False, indent=2))
+            out.writestr("prompt.txt", role_prompt(asset) + "\n")
+            out.writestr(
+                "README.txt",
+                "选择 base 图和可选的 reference 图，按 prompt.txt 修改。"
+                "original 与 active 用于对照。相同图片只保留一份，详见 character.json。\n"
+                "将成图在「资产与状态 → 角色改稿 → 导入候选图」中导回，核对后再采用。\n",
+            )
+        tmp.replace(final)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return dict(zip=final.name, asset=asset["id"])
+
+
+def role_image(p, asset, report, cfg):
+    """Use the existing image adapter, with a single, isolated virtual shot."""
+    draft = role_draft(asset)
+    base_image = role_versions(asset)[draft["base"]]["image"]
+    prompt = role_prompt(asset)
+    references = []
+    if draft["reference"]:
+        references.append(
+            dict(id=uid(), name="改稿参考", type="角色", image=draft["reference"], tags="")
+        )
+    subject = shot(
+        prompt,
+        id=asset["id"],
+        image=base_image,
+        refs=[a["id"] for a in references],
+        characters=[asset["name"]],
+        scene="角色设定图",
+        prompt=prompt,
+    )
+    isolated = dict(shots=[subject], assets=references, style=p["style"], ratio=p["ratio"])
+    request = {"slot": "image", "shot": asset["id"]}
+    result = invoke(isolated, request, report, cfg)
+    version = dict(
+        draft,
+        image=result["outputs"][asset["id"]]["url"],
+        source="模型 · " + cfg["model"],
+        when=now(),
+    )
+    return dict(asset=asset["id"], baseImage=base_image, roleVersion=version)
+
+
+@app.post("/api/role/preview")
+def role_preview(body: dict):
+    """Prepare a version change for the editor's existing optimistic save path."""
+    require_fields(body, pid=str, rev=int, role=str, action=str)
+    p = get(body["pid"])
+    if p["rev"] != body["rev"]:
+        raise HTTPException(409, "项目已更新，请刷新后再改稿")
+    a = find_role(p, body["role"])
+    action = body["action"]
+    if action == "adopt":
+        adopt_role(p, a, body.get("version"))
+    else:
+        versions = role_versions(a)
+        if action == "import":
+            require_fields(body, image=str)
+            media_file(body["image"], "image")
+            version = dict(role_draft(a), image=body["image"], source="导入候选图", when=now())
+        elif action == "collect":
+            require_fields(body, job=str)
+            with db() as c:
+                row = c.execute(
+                    "SELECT result FROM jobs WHERE id=? AND pid=? AND status='完成'",
+                    (body["job"], p["id"]),
+                ).fetchone()
+            result = json.loads(row[0]) if row else {}
+            if result.get("asset") != a["id"] or not result.get("roleVersion"):
+                raise ValueError("找不到本角色的有效改稿结果")
+            version = dict(result["roleVersion"], job=body["job"])
+            if (
+                version["base"] >= len(versions)
+                or versions[version["base"]]["image"] != result["baseImage"]
+            ):
+                raise ValueError("该任务的底图已不在当前版本记录中，请切回原项目版本")
+        else:
+            raise ValueError("未知的角色操作")
+        if any(x["image"] == version["image"] for x in versions):
+            raise ValueError("这张图片已经在版本列表中")
+        a["versions"] = [*versions, version]
+        a.setdefault("active", 0)
+    check_project(p)
+    return p
+
+
 def work(j, p, b, cfg):
     def update(msg, status="运行", result=None):
         with db() as c:
@@ -425,6 +590,10 @@ def work(j, p, b, cfg):
             result = render.render(p, j, update, mode == "final")
         elif mode in ("sample", "training", "project"):
             result = render.package(p, j, update, mode)
+        elif mode == "role_zip":
+            result = role_zip(p, find_role(p, b["role"]), j)
+        elif "role" in b:
+            result = role_image(p, find_role(p, b["role"]), update, cfg)
         else:
             result = invoke(p, b, update, cfg)
         result.update(rev=p["rev"], slot=b.get("slot"))
@@ -462,9 +631,20 @@ def launch(body: dict):
         "training": "训练数据集",
         "project": "项目归档",
         "model": SLOTS.get(body.get("slot"), "模型"),
+        "role_zip": "角色改稿单",
     }.get(mode)
     if not name:
         raise ValueError("任务类型错误")
+    if mode == "role_zip" or "role" in body:
+        require_fields(body, role=str)
+        a = find_role(p, body["role"])
+        if mode == "model" and body.get("slot") == "image":
+            if body.get("confirmed") is not True or body.get("expected") != cfg:
+                raise ValueError("请确认发送内容和模型地址")
+            name = "角色出图"
+        elif mode != "role_zip":
+            raise ValueError("角色改稿仅支持图像接口或本地打包")
+        name += " · " + a["name"]
     j = uid()
     with db() as c:
         c.execute(
@@ -502,7 +682,7 @@ def download(name: str):
 
 @app.get("/api/guide/{page}")
 def guide(page: str):
-    if page not in ("guide", "research", "api", "review", "competitions"):
+    if page not in ("guide", "characters", "research", "api", "review", "competitions"):
         raise HTTPException(404)
     return HTMLResponse(
         MarkdownIt("commonmark", {"html": False})

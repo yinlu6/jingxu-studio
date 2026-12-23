@@ -42,7 +42,7 @@ const dims = [
   "说话人",
   "画面质量",
 ];
-const stg = ["图生视频", "文生视频", "首尾帧", "动作驱动", "多镜联合"];
+const stg = ["图生视频", "文生视频", "首尾帧", "动作驱动", "多镜联合", "本地动画"];
 const sec = (n) => Number((+n || 0).toFixed(2)),
   pad = (n) => String(n).padStart(2, "0"),
   tc = (t) =>

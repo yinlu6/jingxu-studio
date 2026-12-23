@@ -7,6 +7,7 @@ import {
   Download,
   FolderOpen,
   ListVideo,
+  Play,
 } from "lucide-react";
 import { StudioContext, uid, nav, len, api, B } from "./shared";
 
@@ -20,6 +21,7 @@ import Train from "./Train";
 import Models from "./Models";
 import Docs from "./Docs";
 import Dialog from "./Dialog";
+import EpisodePlayer from "./EpisodePlayer";
 
 function App() {
   const [h, H] = useState(),
@@ -82,11 +84,9 @@ function App() {
     if (live.current) await flush();
     const hh = await api("home");
     H(hh);
-    const pid =
-      id ||
-      [localStorage.getItem("jx.project"), ""].find((x) => hh.projects.some((y) => y.id === x)) ||
-      hh.projects.find((y) => y.name === "Big Buck Bunny")?.id ||
-      hh.projects[0].id;
+    const requested = new URLSearchParams(location.search).get("project");
+    const pid = [id, requested, localStorage.getItem("jx.project")]
+      .find((x) => hh.projects.some((y) => y.id === x)) || hh.projects[0].id;
     const q = ready || (await api("project/" + pid));
     saved.current = live.current = q;
     P(q);
@@ -95,6 +95,7 @@ function App() {
     modal("");
     Tab(0);
     localStorage.setItem("jx.project", pid);
+    if (id && id !== requested) window.history.replaceState(null, "", "?project=" + pid);
     const idx0 = localStorage.getItem("jx.shot." + pid);
     iSet(Math.min(Math.max(0, q.shots.length - 1), idx0 === null ? (q.meta.license ? 6 : 0) : +idx0));
     pg(q.shots.length ? "board" : "script");
@@ -318,9 +319,15 @@ function App() {
     docs: Docs,
   }[page];
   const busy = jobs.filter((x) => ["等待", "运行"].includes(x.status)).length;
+  const newest = jobs.find((x) => x.status === "完成" && x.result?.mp4);
+  const onScreen = newest?.result.rev === p.rev && status === "已保存";
+  function watch() {
+    document.querySelectorAll(".page video, .page audio").forEach((el) => el.pause());
+    modal("screening");
+  }
   return (
     <StudioContext.Provider value={v}>
-      <div className="shell">
+      <div className="shell" data-ratio={p.ratio}>
         <aside className="rail">
           <div className="brand">
             <img src="/static/mark.svg" />
@@ -366,6 +373,12 @@ function App() {
             </button>
             {p.meta.license && <span className="sampleTag">原片样例</span>}
             <div className="spacer" />
+            {newest && (
+              <B icon={Play} kind="screenBtn" onClick={watch}
+                 title={onScreen ? "播放整集，按镜定位" : "最近合成版本 v" + newest.result.rev}>
+                {onScreen ? "播放全片" : "查看 v" + newest.result.rev}
+              </B>
+            )}
             <button
               title="立即保存"
               className={"save " + (status === "保存失败" ? "err" : "")}
@@ -393,7 +406,9 @@ function App() {
             <Page />
           </main>
         </div>
-        {dialog && <Dialog key={dialog} />}{" "}
+        {dialog === "screening" ? (
+          <EpisodePlayer movie={newest} current={onScreen} />
+        ) : dialog ? <Dialog key={dialog} /> : null}
         {toast && (
           <div className="toast" onClick={() => T("")}>
             {toast}

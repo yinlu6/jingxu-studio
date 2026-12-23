@@ -163,6 +163,19 @@ export default function Dialog() {
                 输出 {p.ratio}　·　{p.shots.length} 镜　·　{sec(len(p.shots))} 秒　·　已审{" "}
                 {p.shots.filter((x) => x.review === "通过").length} 镜
               </p>
+              {p.meta.kind === "motion-comic" && (
+                <div className="stack">
+                  <label className="row">
+                    <input type="checkbox" checked={p.meta.burnCaptions !== false}
+                      onChange={(e) => {
+                        const burnCaptions=e.target.checked;
+                        change((q) => ({...q, meta:{...q.meta, burnCaptions}}), "切换合成字幕");
+                      }} />
+                    合成时将对白字幕写入画面
+                  </label>
+                  <small>取消勾选可导出无对白字幕版。两种版本均保留原片字卡，并单独输出 SRT。</small>
+                </div>
+              )}
               {[
                 [
                   "draft",

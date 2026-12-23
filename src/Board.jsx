@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import VoiceTake from "./VoiceTake";
 import {
   Images,
   ScanEye,
@@ -343,10 +344,23 @@ export default function Board() {
               </div>
               <Tokens label="关键道具" value={s.props} on={(props) => edit({ props })} />
               {f("站位、视线与运动方向", "blocking", { placeholder: "如 A 在左侧，向右看" })}
-              <div className="grid2">
-                {f("说话人", "speaker")}
-                {f("台词 / 旁白", "dialogue")}
-              </div>
+                {p.meta.kind === "motion-comic" ? (
+                  <>
+                    {f("说话人", "speaker")}
+                    {f("对白字幕 / 旁白", "dialogue", {
+                      area: true,
+                      rows: 3,
+                      placeholder: "输入字幕，回车可分句。留空可去掉本镜对白字幕。",
+                      hint: "单镜保留无对白字幕的画面。修改后重新合成，字幕会随之更新，原配音不变。",
+                    })}
+                  </>
+                ) : (
+                  <div className="grid2">
+                    {f("说话人", "speaker")}
+                    {f("台词 / 旁白", "dialogue")}
+                  </div>
+                )}
+              <VoiceTake key={JSON.stringify([s.id, s.dialogue, s.audio])} />
               {s.sourceRange && (
                 <p className="fine">
                   原片出处　{tc(s.sourceRange[0])} – {tc(s.sourceRange[1])}

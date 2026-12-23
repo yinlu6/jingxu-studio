@@ -1,24 +1,68 @@
 import React, { useState } from "react";
-import { FolderPlus, Workflow } from "lucide-react";
+import { FolderPlus, Plus, Workflow } from "lucide-react";
 import { useStudio, pad, api, B, Field, Head } from "./shared";
+import ChapterPicker from "./ChapterPicker";
 
 export default function Script() {
-  const { p, change, go, run, select, notify, flush, modal } = useStudio(),
+  const { p, h, change, go, run, select, notify, flush, modal, add } = useStudio(),
     [mode, M] = useState("sentence"),
-    [draft, D] = useState(null);
+    [result, D] = useState(null),
+    [splitting, setSplitting] = useState(false);
+  const draft = result?.story === p.story && result.mode === mode ? result.shots : null;
+  const canPlan = h?.slots?.plan?.url && h.slots.plan.model;
+
+  async function loadStory(text, append) {
+    if (
+      !append &&
+      p.story.trim() &&
+      !confirm("替换当前剧本文字？原文会保存在本机历史版本，现有分镜不变。")
+    )
+      return false;
+    try {
+      const current = await flush();
+      if (current.id !== p.id || current.story !== p.story) {
+        notify("项目或剧本已变动，请重新确认。");
+        return false;
+      }
+      change(
+        { story: append ? p.story + "\n\n" + text : text },
+        append ? "追加剧本文字" : "导入剧本文字",
+      );
+      D(null);
+      notify("文字已载入，可继续编辑或预览拆分。现有分镜未变。");
+      return true;
+    } catch (error) {
+      notify(error.message);
+      return false;
+    }
+  }
+
   async function split() {
     try {
-      D(await api("split", { story: p.story, mode }));
+      setSplitting(true);
+      const shots = await api("split", { story: p.story, mode });
+      D({ story: p.story, mode, shots });
     } catch (e) {
       notify(e.message);
+    } finally {
+      setSplitting(false);
     }
   }
   async function use(append) {
-    if (!append && p.shots.length && !confirm("用初稿替换现有镜头？当前序列将保留在历史版本。")) return;
-    await flush();
-    change({ shots: append ? [...p.shots, ...draft] : draft }, "规则拆分");
-    select(append ? p.shots.length : 0);
-    go("board");
+    if (append && p.shots.length + draft.length > 1000)
+      return notify("追加后超过单项目 1000 镜上限，请分集建项目。");
+    if (!append && p.shots.length && !confirm("用初稿替换现有镜头？当前序列将保留在历史版本。"))
+      return;
+    try {
+      const current = await flush();
+      if (current.id !== p.id || current.story !== p.story || current.shots !== p.shots)
+        return notify("项目已变动，请重新预览。");
+      change({ shots: append ? [...p.shots, ...draft] : draft }, "规则拆分");
+      select(append ? p.shots.length : 0);
+      go("board");
+    } catch (error) {
+      notify(error.message);
+    }
   }
   const list = draft || p.shots;
   return (
@@ -37,25 +81,11 @@ export default function Script() {
             on={(style) => change({ style })}
             placeholder="供自部署模型统一使用"
           />
-          <div className="between">
-            <h3>{p.meta.license ? "原片观察记录" : "小说 / 剧本文本"}</h3>
-            <label className="link">
-              读取 TXT
-              <input
-                type="file"
-                hidden
-                accept=".txt,.md"
-                onChange={async (e) => {
-                  let f = e.target.files[0];
-                  if (f) {
-                    if (f.size > 3000000) return notify("请按章节导入");
-                    change({ story: await f.text() });
-                    D(null);
-                  }
-                }}
-              />
-            </label>
-          </div>
+          <ChapterPicker
+            label={p.meta.license ? "原片观察记录" : "小说 / 剧本文本"}
+            hasStory={!!p.story.trim()}
+            onImport={loadStory}
+          />
           {p.meta.license || p.source ? (
             <small>
               {p.credit}{" "}
@@ -72,6 +102,7 @@ export default function Script() {
             />
           )}
           <textarea
+            aria-label="剧本草稿"
             rows={13}
             value={p.story}
             placeholder="粘贴文本。使用“角色：台词”的单独一行可识别说话人。"
@@ -91,14 +122,25 @@ export default function Script() {
               <option value="sentence">按句末标点</option>
               <option value="paragraph">按行拆分</option>
             </select>
-            <B kind="primary" disabled={!p.story.trim()} onClick={split}>
-              预览拆分
+            <B kind="primary" disabled={!p.story.trim() || splitting} onClick={split}>
+              {splitting ? "拆分中…" : "预览拆分"}
             </B>
-            <B icon={Workflow} disabled={!p.story.trim()} onClick={() => run("model", "plan")}>
+            <B icon={Plus} disabled={p.shots.length >= 1000} onClick={() => add()}>
+              手动加镜
+            </B>
+            <B
+              icon={Workflow}
+              disabled={!p.story.trim() || !canPlan}
+              title={canPlan ? "调用已配置的规划服务" : "请先在模型接口页配置规划服务"}
+              onClick={() => run("model", "plan")}
+            >
               模型规划
             </B>
           </div>
-          <p>本地规则只按标点或换行拆分，不会推断情节、镜头语言或人物关系。时长初值为 4 秒。</p>
+          <p>
+            本地规则按标点或换行拆分，无需配置模型。预览后可追加镜头，再到分镜工作台修改画面、对白和时长。每镜默认
+            4 秒。
+          </p>
         </section>
         <section className="card stack">
           <div className="between">

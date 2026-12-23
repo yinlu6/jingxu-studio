@@ -1,0 +1,57 @@
+.btn.screenBtn {
+  color: #231d38; background: #c5b4ff; border-color: #c5b4ff; font-weight: 650; white-space: nowrap;
+}
+.btn.screenBtn:hover { color: #231d38; background: #e0d6ff; border-color: #e0d6ff; }
+.btn.screenBtn svg { fill: currentColor; }
+.shell[data-ratio="9:16"] .shotcard img,
+.shell[data-ratio="9:16"] .asset img { object-fit: contain; background: #0b0d11; }
+.shell[data-ratio="9:16"] .asset img { aspect-ratio: 4 / 3; }
+.shell[data-ratio="9:16"] .shotcard { width: 110px; }
+.shell[data-ratio="9:16"] .shotcard > div { aspect-ratio: 11 / 8; }
+.shell[data-ratio="9:16"] .shotcard label { display: block; text-overflow: ellipsis; }
+.shell[data-ratio="9:16"] .shotcard i { margin: 0 5px 2px 0; }
+.jxShade { padding: 2.5vh 2vw; background: #06070bd9; }
+.jxScreen {
+  width: min(96vw, 1200px); height: min(94vh, 1020px); border: 1px solid var(--line);
+  border-radius: 17px; overflow: hidden; background: var(--side); display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 370px); grid-template-rows: minmax(0, 1fr);
+  box-shadow: 0 15px 90px #0303089c;
+}
+.jxMovie { min-width: 0; min-height: 0; background: #040506; position: relative; }
+.jxMovie video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.jxWarning { position: absolute; top: 15%; padding: 1rem; }
+.jxPanel { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.jxHeading,.jxActions { display:flex; justify-content: space-between; align-items: center; gap: 10px; padding: 17px 20px; }
+.jxHeading { border-bottom: 1px solid var(--line); }
+.jxHeading > div { min-width: 0; }
+.jxHeading small,.jxCues small { font: 12px/1.4 'Consolas',monospace; letter-spacing: .04em; color:var(--muted); }
+.jxHeading h2 { margin-top: 5px; font-size: 18px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.jxActions { border-top: 1px solid var(--line); }
+.jxCues { display: flex; flex-direction: column; overflow-y: auto; gap: 5px; padding: 10px; }
+.jxCues > p { padding: 15px; }
+.jxCues > button {
+  display: flex; flex-shrink: 0; align-items: center; gap: 12px; min-width: 0;
+  text-align: left; padding: 9px; border: 1px solid transparent; border-radius: 11px;
+}
+.jxCues > button:hover { background: var(--card); }
+.jxCues > button[aria-current="true"] { background: #302842; border-color: #8b77c9; }
+.jxCues > button[aria-current="true"] small { color: #cebaff; }
+.jxCues img { flex-shrink: 0; width: 45px; height: 80px; object-fit: contain; border-radius: 5px; background: #07080c; }
+.jxCues span { display: grid; min-width: 0; flex: 1; gap: 4px; }
+.jxCues strong,.jxCues em { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jxCues em { font-size: 12px; font-style: normal; color: var(--muted); }
+@media(max-width: 760px) {
+  .jxScreen { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) auto; height: 96dvh; }
+  .jxPanel { grid-template-rows: auto 80px auto; }
+  .jxCues { flex-direction: row; overflow-y: hidden; padding: 3px 8px; }
+  .jxCues > button { width: 190px; padding: 5px 8px; gap: 8px; }
+  .jxCues img { width: 34px; height: 60px; }
+  .jxHeading,.jxActions { padding: 8px 14px; }
+  .jxHeading small,.jxCues em { display: none; }
+  .jxHeading h2 { margin: 0; font-size: 15px; }
+  .btn.screenBtn { padding-inline: 9px; }
+  .btn.screenBtn svg { display: none; }
+}
+@media(max-height: 490px) and (max-width: 760px) {
+  .jxScreen { grid-template-columns: minmax(0,1fr) 250px; grid-template-rows: minmax(0,1fr); }
+}

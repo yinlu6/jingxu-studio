@@ -1,0 +1,210 @@
+[
+  {
+    "id": "01",
+    "speaker": "陆隐内心",
+    "line": "末日第六个月。连丧尸，都知道逃命。",
+    "duration": 3.338229,
+    "samples": 160235,
+    "sample_rate": 48000
+  },
+  {
+    "id": "02",
+    "speaker": "陆隐内心",
+    "line": "可我们身后，还有几万人。",
+    "duration": 2.841188,
+    "samples": 136377,
+    "sample_rate": 48000
+  },
+  {
+    "id": "03",
+    "speaker": "陆隐喊",
+    "line": "趴下！",
+    "duration": 0.486292,
+    "samples": 23342,
+    "sample_rate": 48000
+  },
+  {
+    "id": "04",
+    "speaker": "陆隐低语",
+    "line": "看来，用不长久了。",
+    "duration": 1.929271,
+    "samples": 92605,
+    "sample_rate": 48000
+  },
+  {
+    "id": "05",
+    "speaker": "无线电男",
+    "line": "尾号为三的进化者，出营寻找食物。",
+    "duration": 3.535813,
+    "samples": 169719,
+    "sample_rate": 48000
+  },
+  {
+    "id": "06",
+    "speaker": "陆隐内心",
+    "line": "我叫陆隐。代号，一零三。",
+    "duration": 2.499854,
+    "samples": 119993,
+    "sample_rate": 48000
+  },
+  {
+    "id": "07",
+    "speaker": "陆隐",
+    "line": "吃吧。",
+    "duration": 0.500021,
+    "samples": 24001,
+    "sample_rate": 48000
+  },
+  {
+    "id": "08",
+    "speaker": "陆隐内心",
+    "line": "半年前，人类第一次登上海王星。",
+    "duration": 3.147104,
+    "samples": 151061,
+    "sample_rate": 48000
+  },
+  {
+    "id": "09",
+    "speaker": "陆隐内心",
+    "line": "一夜之间，地球就变了。",
+    "duration": 2.296229,
+    "samples": 110219,
+    "sample_rate": 48000
+  },
+  {
+    "id": "10",
+    "speaker": "女孩轻轻",
+    "line": "哥哥，给你。",
+    "duration": 0.974313,
+    "samples": 46767,
+    "sample_rate": 48000
+  },
+  {
+    "id": "11",
+    "speaker": "陆隐温柔",
+    "line": "谢谢。",
+    "duration": 0.636604,
+    "samples": 30557,
+    "sample_rate": 48000
+  },
+  {
+    "id": "12",
+    "speaker": "陆隐内心",
+    "line": "这一夜，我只睡了两个小时。",
+    "duration": 2.518208,
+    "samples": 120874,
+    "sample_rate": 48000
+  },
+  {
+    "id": "13",
+    "speaker": "陆隐内心",
+    "line": "再往南一百多公里，就是金陵。",
+    "duration": 2.697333,
+    "samples": 129472,
+    "sample_rate": 48000
+  },
+  {
+    "id": "14",
+    "speaker": "护卫男喊",
+    "line": "尸群！准备迎战！",
+    "duration": 1.246896,
+    "samples": 59851,
+    "sample_rate": 48000
+  },
+  {
+    "id": "15",
+    "speaker": "陆隐低语",
+    "line": "不对。它们在逃。",
+    "duration": 1.650417,
+    "samples": 79220,
+    "sample_rate": 48000
+  },
+  {
+    "id": "16",
+    "speaker": "陆隐喊",
+    "line": "地级藤蔓！快散开！",
+    "duration": 1.701021,
+    "samples": 81649,
+    "sample_rate": 48000
+  },
+  {
+    "id": "17",
+    "speaker": "无线电男",
+    "line": "原地休整，刑圣将亲自来接我们。",
+    "duration": 3.302125,
+    "samples": 158502,
+    "sample_rate": 48000
+  },
+  {
+    "id": "18",
+    "speaker": "陆隐冷笑",
+    "line": "圣？",
+    "duration": 0.424854,
+    "samples": 20393,
+    "sample_rate": 48000
+  },
+  {
+    "id": "19",
+    "speaker": "陆隐内心",
+    "line": "光圣刘少歌，你烧了整座城。",
+    "duration": 3.100854,
+    "samples": 148841,
+    "sample_rate": 48000
+  },
+  {
+    "id": "20",
+    "speaker": "陆隐内心",
+    "line": "这笔账，我会十倍奉还。",
+    "duration": 2.252042,
+    "samples": 108098,
+    "sample_rate": 48000
+  },
+  {
+    "id": "21",
+    "speaker": "张桐蛮横",
+    "line": "老子拼命保护你们，谁敢不听话！",
+    "duration": 3.455896,
+    "samples": 165883,
+    "sample_rate": 48000
+  },
+  {
+    "id": "22",
+    "speaker": "陆隐冷",
+    "line": "滚。",
+    "duration": 0.363042,
+    "samples": 17426,
+    "sample_rate": 48000
+  },
+  {
+    "id": "23",
+    "speaker": "张桐怒",
+    "line": "姓陆的！这事跟你无关！",
+    "duration": 2.241583,
+    "samples": 107596,
+    "sample_rate": 48000
+  },
+  {
+    "id": "24",
+    "speaker": "陆隐冷",
+    "line": "你吵到我了。",
+    "duration": 1.254,
+    "samples": 60192,
+    "sample_rate": 48000
+  },
+  {
+    "id": "25",
+    "speaker": "神秘女子低语",
+    "line": "陆隐，张桐他们在密谋对付你。十几个进化者，就你一个人，怎么打？",
+    "duration": 5.982437,
+    "samples": 287157,
+    "sample_rate": 48000
+  },
+  {
+    "id": "26",
+    "speaker": "陆隐平静",
+    "line": "谢谢。",
+    "duration": 0.64175,
+    "samples": 30804,
+    "sample_rate": 48000
+  }
+]

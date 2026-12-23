@@ -9,18 +9,20 @@ from pathlib import Path
 
 import imageio_ffmpeg
 
+from captions import clip_ass, episode_cues, read_cues
 from core import DATA, OUT, ROOT, audit, dump, hashfile, local, media_file, sample
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def ff(args, timeout=900, probe=False):
+def ff(args, timeout=900, probe=False, cwd=None):
     r = subprocess.run(
         [FF, "-nostdin", "-hide_banner", "-y", *map(str, args)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         timeout=timeout,
+        cwd=cwd,
     )
     log = r.stderr.decode("utf-8", errors="replace")
     if r.returncode and not probe:
@@ -67,6 +69,20 @@ def stamp(seconds):
 
 
 def subtitles(p):
+    # The episode may carry time-coded dialogue finer than the shot boundaries.
+    authored = p.get("meta", {}).get("subtitles")
+    if isinstance(authored, dict) and isinstance(authored.get("srt"), str):
+        signature = [
+            [s[key] for key in ("id", "trim", "duration", "speaker", "dialogue", "video", "audio")]
+            for s in p["shots"]
+        ]
+        if authored.get("timing") == signature:
+            return authored["srt"]
+    if p.get("meta", {}).get("kind") == "motion-comic":
+        return "\n".join(
+            f"{i}\n{stamp(a)} --> {stamp(b)}\n{text}\n"
+            for i, (a, b, text) in enumerate(episode_cues(p, authored), 1)
+        )
     result = []
     t = 0
     for s in p["shots"]:
@@ -100,6 +116,10 @@ def render(p, id, report, strict=False):
             raise ValueError(f"第 {i + 1} 镜仍需通过审片及规则检查")
     w, h = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960)}[p["ratio"]]
     dest = OUT / (id + ".mp4")
+    srt = subtitles(p)
+    meta_info = p.get("meta", {})
+    burn = meta_info.get("kind") == "motion-comic" and meta_info.get("burnCaptions", True)
+    cues = list(read_cues(srt)) if srt and burn else []
     with tempfile.TemporaryDirectory(dir=DATA) as d:
         d = Path(d)
         files = []
@@ -129,6 +149,10 @@ def render(p, id, report, strict=False):
                 args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
                 audio = "1:a:0"
             vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,tpad=stop_mode=clone:stop_duration={dur},format=yuv420p"
+            track = clip_ass(cues, round((total - length) * 24) / 24, dur, w, h) if cues else ""
+            if track:
+                (d / "captions.ass").write_text(track, encoding="utf-8-sig")
+                vf += ",ass=filename=captions.ass"
             file = d / f"{i}.mkv"
             gain = max(0, min(float(s["audioGain"]), 2))
             ff(
@@ -149,7 +173,7 @@ def render(p, id, report, strict=False):
                     "-preset",
                     "veryfast",
                     "-crf",
-                    "18",
+                    "15" if burn else "18",
                     "-threads",
                     "4",
                     "-ar",
@@ -159,7 +183,8 @@ def render(p, id, report, strict=False):
                     "-c:a",
                     "pcm_s16le",
                     file,
-                ]
+                ],
+                cwd=d,
             )
             files.append(f"file '{i}.mkv'\nduration {dur:.8f}\n")
         txt = d / "cuts.txt"
@@ -205,8 +230,8 @@ def render(p, id, report, strict=False):
             raise ValueError("输出时长或轨道异常，请核查每镜入点")
         dest.with_suffix(".txt").write_text(credit_text, encoding="utf-8-sig")
         result = {"mp4": dest.name, "credits": id + ".txt", "seconds": details["seconds"]}
-        if subtitles(p):
-            dest.with_suffix(".srt").write_text(subtitles(p), encoding="utf-8-sig")
+        if srt:
+            dest.with_suffix(".srt").write_text(srt, encoding="utf-8-sig")
             result["srt"] = id + ".srt"
         return result
 
@@ -290,13 +315,13 @@ def package(p, id, report, mode):
                 )
             }
             row["references"] = [
-                dict(
-                    name=a["name"],
-                    type=a["type"],
-                    tags=a["tags"],
-                    credit=a.get("credit", ""),
-                    path=put(a["image"]),
-                )
+                {
+                    "name": a["name"],
+                    "type": a["type"],
+                    "tags": a["tags"],
+                    "credit": a.get("credit", ""),
+                    "path": put(a["image"]),
+                }
                 for a in p["assets"]
                 if a["id"] in s["refs"]
             ]
@@ -343,13 +368,13 @@ def package(p, id, report, mode):
             z.writestr(
                 "recipe.json",
                 dump(
-                    dict(
-                        task="数据格式演示" if example else p["train"],
-                        status="未训练",
-                        weights=None,
-                        count=len(rows),
-                        schema="jingxu/1",
-                    )
+                    {
+                        "task": "数据格式演示" if example else p["train"],
+                        "status": "未训练",
+                        "weights": None,
+                        "count": len(rows),
+                        "schema": "jingxu/1",
+                    }
                 ),
             )
         z.writestr(

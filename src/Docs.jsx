@@ -6,6 +6,7 @@ export default function Docs() {
     [html, H] = useState("");
   let tabs = {
     guide: "上手指南",
+    characters: "角色改稿",
     research: "制作框架",
     review: "论文与平台核验",
     competitions: "竞赛前排方案",

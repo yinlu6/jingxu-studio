@@ -141,6 +141,19 @@ export default function Timeline() {
               on={(ratio) => change({ ratio })}
               options={["16:9", "9:16", "1:1"]}
             />
+            <Field
+              label="字幕模式"
+              value={p.meta.kind === "motion-comic" ? "动态漫对白" : "按镜头导出"}
+              on={(value) => change((project) => ({
+                ...project,
+                meta: {
+                  ...project.meta,
+                  kind: value === "动态漫对白" ? "motion-comic" : "",
+                },
+              }), "修改字幕模式")}
+              options={["按镜头导出", "动态漫对白"]}
+              hint="动态漫对白不显示说话人，支持分句，并可在导出时写入画面。"
+            />
             <UploadBtn type="audio" on={(x) => change({ bgm: x.url })}>
               导入全片配乐
             </UploadBtn>
@@ -161,7 +174,9 @@ export default function Timeline() {
                 <B onClick={() => change({ bgm: "" })}>移除配乐</B>
               </>
             )}
-            <p>配乐循环至片尾。字幕按镜头时长另存 SRT。请在合成后核听混音。</p>
+            <p>配乐循环至片尾。{p.meta.kind === "motion-comic" ?
+              "对白分句输出 SRT。已有精细时间码的镜头会沿用原计时。" :
+              "字幕按镜头时长另存 SRT。"}请在合成后核听混音。</p>
           </section>
         </div>
       </div>

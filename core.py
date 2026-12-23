@@ -303,6 +303,93 @@ def media_file(url, kind):
     return f
 
 
+def role_versions(asset):
+    """Keep pre-version projects readable without a database migration."""
+    return asset.get("versions") or [
+        dict(
+            image=asset["image"],
+            prompt=asset.get("prompt", ""),
+            source="初始参考",
+            credit=asset.get("credit", ""),
+        )
+    ]
+
+
+def role_draft(asset):
+    versions = role_versions(asset)
+    draft = asset.get("roleDraft", {})
+    if not isinstance(draft, dict):
+        raise ValueError("角色改稿单格式错误")
+    base = draft.get("base", asset.get("active", 0))
+    if type(base) is not int or not 0 <= base < len(versions):
+        raise ValueError("找不到角色改稿底图")
+    return {
+        "base": base,
+        "prompt": draft.get("prompt", versions[base]["prompt"]),
+        "feedback": draft.get("feedback", ""),
+        "reference": draft.get("reference", ""),
+        "credit": draft.get("credit", ""),
+    }
+
+
+def check_role(asset):
+    require_fields(asset, name=str, image=str)
+    if "versions" in asset and (not isinstance(asset["versions"], list) or not asset["versions"]):
+        raise ValueError("角色版本列表不能为空")
+    versions, active = role_versions(asset), asset.get("active", 0)
+    if type(active) is not int or not 0 <= active < len(versions):
+        raise ValueError("当前角色版本无效")
+    for i, version in enumerate(versions):
+        require_fields(version, image=str, prompt=str)
+        media_file(version["image"], "image")
+        if "base" in version:
+            require_fields(version, base=int)
+            if not 0 <= version["base"] < i:
+                raise ValueError("角色改稿来源必须是已有版本")
+    if versions[active]["image"] != asset["image"]:
+        raise ValueError("引用的角色图与已采用版本不一致")
+    for record in (*versions, role_draft(asset)):
+        for key in ("prompt", "feedback", "source", "reference", "credit", "job", "when"):
+            if key in record and not isinstance(record[key], str):
+                raise ValueError("角色记录有误 · " + key)
+        if record.get("reference"):
+            media_file(record["reference"], "image")
+
+
+def find_role(p, role):
+    matches = [a for a in p["assets"] if a["id"] == role and a.get("type") == "角色"]
+    if len(matches) != 1:
+        raise ValueError("找不到唯一的角色资产")
+    check_role(matches[0])
+    return matches[0]
+
+
+def adopt_role(p, asset, index):
+    versions = role_versions(asset)
+    if type(index) is not int or not 0 <= index < len(versions):
+        raise ValueError("请选择已有版本")
+    if index == asset.get("active", 0):
+        raise ValueError("已是当前版本")
+    target = versions[index]
+    asset.update(
+        versions=versions,
+        active=index,
+        image=target["image"],
+        prompt=target["prompt"],
+        credit=target.get("credit", versions[0].get("credit", "")),
+    )
+    asset.pop("roleDraft", None)
+    for s in p["shots"]:
+        if asset["id"] not in s["refs"] and asset["name"] not in s["characters"]:
+            continue
+        # The old video, frames and candidate media remain byte-for-byte intact.
+        s.update(review="待审", train=False, confirmed="")
+        for key in ("身份", "服装"):
+            s["checks"].pop(key, None)
+        flags = s.setdefault("roleReview", {})
+        flags[asset["id"]] = f"{asset['name']} v{index + 1}"
+
+
 def check_structure(p):
     require_fields(p, shots=list, assets=list)
     if len(p["shots"]) > 1000:
@@ -333,6 +420,11 @@ def check_structure(p):
             raise ValueError("每镜时长须为 0.04 到 600 秒")
         if not all(isinstance(x, str) for x in s["refs"]):
             raise ValueError("参考素材编号无效")
+        if "roleReview" in s and (
+            not isinstance(s["roleReview"], dict)
+            or not all(isinstance(x, str) for x in s["roleReview"].values())
+        ):
+            raise ValueError("角色复核标记有误")
 
 
 def check_project(p):
@@ -395,6 +487,8 @@ def check_project(p):
     for a in p["assets"]:
         if a["image"]:
             media_file(a["image"], "image")
+        if a.get("type") == "角色":
+            check_role(a)
     if p["bgm"]:
         media_file(p["bgm"], "audio")
 
@@ -444,6 +538,9 @@ def audit(p):
             issues.append("人工检查未通过")
         if any(a not in asset_ids for a in s["refs"]):
             issues.append("引用的资产已不存在")
+        if s.get("roleReview") and not approved:
+            names = "、".join(s["roleReview"].values())
+            issues.append(f"角色参考已更换 · {names}。原片未变，请复核身份和服装")
         results.append(dict(id=s["id"], prior=world.copy(), issues=issues))
         if approved:
             world.update(states(s["confirmed"]))

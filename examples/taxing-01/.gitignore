@@ -1,0 +1,24 @@
+# Local imports, optional input material, and render products.
+.jx-*.json
+jingxu-import.json
+*.part
+*.png
+*.jpg
+*.webp
+*.mp4
+*.wav
+media-map.json
+sha256.json
+project.json
+captions.jsonl
+media/
+mix/
+scenes/
+shots/
+renders/
+materials/
+
+!/preview/*.jpg
+!/cast/*.png
+!/project/*.json
+!/project/*.jsonl
