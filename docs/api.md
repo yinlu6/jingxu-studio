@@ -1,12 +1,36 @@
-# 镜序自部署接口约定 v1
+# 镜序模型与本地媒体接口
 
-**目前配置为空。** 这里定义工作台和你将来部署的服务之间的协议。连接地址必须指向能处理下面 JSON 的 POST 路由。供应商原生接口、OpenAI 风格接口、ComfyUI 工作流或 DiffSynth 脚本通常需要一个薄适配层。可让多个任务共用同一 URL，由 operation 分发。
+默认在本机编辑和导出。云端和自部署服务均需主动配置。写请求须从本地工作台发出并带有 `X-Jingxu: 1`。
+
+## 百炼北京直连
+
+在「模型设置」选择配音或视频服务。密钥通过 `python server.py --cloud` 在终端输入，或由启动进程读取 `JX_DASHSCOPE_API_KEY`。服务端只返回是否已读取的标志，不把密钥写进浏览器、项目、任务或配置文件。选择与密钥同地域的服务。可以填写北京业务空间 ID，留空时使用北京公共域名。
+
+`GET /api/home` 的 `cloud` 给出可选模型和地址，`slots` 是实际配置，`keyPresent` 仅表示进程已读到非空值。`POST /api/models` 保存整套配置。保留原有的 `url`、`model`、`env`，增加 `provider`。旧配置缺省为 `custom`，仍走原来的自部署协议。
+
+| 功能 | 服务与输入 | 输出和采用 |
+|---|---|---|
+| 角色配音 | `speech.provider=qwen`，支持 `qwen-audio-3.1-tts-plus` 与 `qwen-audio-3.1-tts-flash`。向千问发本句台词、音色 ID、表演提示，不附视频或其他剧本。 | `POST /api/voice-preview` 需要 `text`、`voice`、`instructions`、`expected` 和 `confirmed: true`。合成的 PCM 在内存中封为 24 kHz 单声道 WAV，用户采用后才经本地上传和保存流程写入项目。 |
+| 动作视频 | `video.provider=wan`，支持 `wan2.6-i2v-flash`。发送首帧、动作、提示词、站位、运镜、风格、生成时长与可选种子。旧视频、角色版本和尾帧不发送。 | `POST /api/jobs` 提交 `kind=model`、`slot=video`、`pid`、`rev`、`shot`、`expected`、`confirmed: true`。服务端提交单镜任务，轮询后下载、解码并生成封面。结果为本地候选，采用前不改镜头。 |
+| 本地取帧 | `POST /api/previous-frame` 接收当前镜头的 `pid`、`rev`、`shot`。 | 读取前一镜的入点和镜长，按合成使用的 24 fps 切点提取最后一帧，返回本地图片。上一镜只有静帧或视频过短时拒绝。 |
+
+每次云端请求都要提供用户确认时 `slots` 中对应项的完整副本作为 `expected`，配置过期会收到 409。试听和视频生成均可能产生费用。停止浏览器等待不保证云端任务取消，出现超时请先到百炼核对。
+
+- 千问单次试听限制为 200 个字符，表演提示最多 100 个字符。项目的 `meta.voiceCast` 按说话人保存音色，`voiceDirection` 为单镜提示。换音色不会重新生成已录声音。
+- Wan 使用单镜 720P，按首帧画幅生成。支持 JPG、无透明通道的 PNG 或 WebP，宽高各 240～8000 像素，大小不超过 20 MB。生成秒数取整向上，最短 2 秒，最长 15 秒。采用后保留剪辑镜长。默认无声，有旧视频且没有独立音轨时，服务端会尝试在本机提取原声，供采用时选用。
+- 仅当镜头 `wanAudio=true` 且请求含 `confirmAudio: true`，才会把本镜独立音轨转为 WAV 并上传至百炼临时存储，交给 Wan 生成有声视频。这个模式最短生成 3 秒。独立音轨过长需先调整镜长，过短会补静音。临时存储用于单镜试作，不适合大批量生产。采用后，合成使用已选独立音轨，不叠加两遍声音。
+
+参考 [千问语音接口](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)、[系统音色](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)、[万相首帧图生视频](https://help.aliyun.com/zh/model-studio/legacy-image-to-video-api-reference/) 与[临时存储限制](https://help.aliyun.com/zh/model-studio/get-temporary-file-url)。
+
+## 自部署接口约定 v1
+
+下文只适用于 `provider=custom`。连接地址需指向能处理 jingxu/1 JSON 的 POST 路由。可让多个任务共用同一 URL，由 operation 分发。
 
 ## 调用与信任范围
 
-1. 在模型接口页填入完整的 HTTP(S) 路由与模型 ID，令牌非必填。若使用令牌，先在启动工作台的进程环境设置 JX_ 开头的变量，再在页面填变量名并重启。后端发送 Authorization Bearer 头。不要在模型 ID、地址或变量名里粘贴密钥。
+1. 在模型设置页填入完整的 HTTP(S) 路由与模型 ID，令牌非必填。若使用令牌，先在启动工作台的进程环境设置 JX_ 开头的变量，再在页面填变量名并重启。后端发送 Authorization Bearer 头。不要在模型 ID、地址或变量名里粘贴密钥。
 2. 使用本机或自己信任的服务。跨设备建议使用 HTTPS。程序只在手动触发并确认后提交模型任务，无默认外部服务。分镜规划会发送剧本文字。单镜请求含该镜的场景、文字、备注、审核、历史状态与引用信息，其他授权范围请自行核对。
-3. 接口返回一次完整 JSON。单次 I/O 超时设置为 900 秒，工作台后台最多并行执行 2 个任务。没有自动重试、异步轮询第三方服务、流式协议或自动下载返回 URL。如 GPU 作业本身异步，请由你的服务端接收并等待结果。关闭网页不取消本机任务。
+3. 接口返回一次完整 JSON。单次 I/O 超时设置为 900 秒，工作台后台最多并行执行 2 个任务。自部署接口不自动重试、轮询、接收流式输出或下载返回 URL。如 GPU 作业本身异步，请由你的服务端接收并等待结果。关闭网页不取消本机任务。
 4. 每次任务绑定请求时保存的项目版本。在「任务」里检查输出再采用。多镜联合要求组内每镜各有一个输出，整组一起采用。修改生成条件不会自动重算，便于控制费用。
 
 ## 请求体

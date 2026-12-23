@@ -51,7 +51,7 @@ export default function QC() {
   return (
     <div className="content">
       <Head
-        title="审片与修订"
+        title="审片检查"
         desc={
           "通过 " +
           passed +
@@ -103,7 +103,7 @@ export default function QC() {
             <p>{s.description}</p>
             <Issues i={n} />
             <div className="row wrap">
-              <B icon={Layers} onClick={() => go("board", 2)}>
+              <B icon={Layers} onClick={() => go("continuity")}>
                 连续性
               </B>
               <B icon={ScanEye} onClick={() => run("model", "inspect")}>
@@ -141,7 +141,7 @@ export default function QC() {
                     }),
                     "创建修订分支",
                   );
-                  go("board", 1);
+                  go("motion");
                 }}
               >
                 保留版本并修订

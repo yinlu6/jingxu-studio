@@ -13,6 +13,9 @@ from captions import clip_ass, episode_cues, read_cues
 from core import DATA, OUT, ROOT, audit, dump, hashfile, local, media_file, sample
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
+PROGRESS = ["-nostats", "-progress", "pipe:2"]
+STEREO = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+LIMITER = "alimiter=limit=0.97:level=0:latency=1"
 
 
 def ff(args, timeout=900, probe=False, cwd=None):
@@ -61,6 +64,59 @@ def check_range(s, index, meta, strict):
         raise ValueError(f"第 {index} 镜的入点超过片长")
     if strict and start + length > meta["seconds"] + 0.08000001:
         raise ValueError(f"第 {index} 镜视频不足，请缩短镜头或调整入点")
+
+
+def shot_frames(total, length):
+    """Quantize on the cumulative timeline up to and including this shot."""
+    return max(1, round(total * 24) - round((total - length) * 24))
+
+
+def frames_for_shot(p, shot):
+    total = 0
+    for item in p["shots"]:
+        total += item["duration"]
+        if item["id"] == shot["id"]:
+            return shot_frames(total, shot["duration"])
+    raise ValueError("找不到当前镜头")
+
+
+def progress_value(log, key):
+    values = re.findall(rf"^{key}=(\d+)", log, re.M)
+    if not values:
+        raise ValueError("无法核对转码时长，请检查素材")
+    return int(values[-1])
+
+
+def measure_voice(path, frames, normalize):
+    # Count decoded samples, not the container duration (e.g. MP3 encoder padding).
+    # At 24 fps, exactly 2,000 stereo sample pairs fit in each output frame.
+    samples = frames * 2000
+    filters = f"{STEREO},atrim=end_sample={samples + 1},asetpts=N/SR/TB"
+    if normalize:
+        filters += ",ebur128=peak=true:framelog=verbose"
+    log = ff(PROGRESS + input_file(path) + ["-map", "0:a:0", "-af", filters, "-f", "null", "-"])
+    count = round(progress_value(log, "out_time_us") * 48000 / 1_000_000)
+    if not count:
+        raise ValueError("配音没有可播放的音频")
+    correction = 0
+    if normalize:
+        loudness = re.search(r"^\s*I:\s+(-?[\d.]+) LUFS", log, re.M)
+        peak = re.search(r"^\s*Peak:\s+(-?[\d.]+) dBFS", log, re.M)
+        # A single gain change preserves the actor's dynamics. Avoid boosting
+        # silence and clips shorter than the 400 ms loudness measurement window.
+        if loudness and peak and float(loudness[1]) > -70:
+            correction = min(12, -18 - float(loudness[1]), -2 - float(peak[1]))
+    return count > samples, 10 ** (correction / 20)
+
+
+def mix_music(gain, duck):
+    music = f"[1:a]{STEREO},volume={gain}"
+    if duck:
+        music += (
+            "[music];[music][0:a:1]sidechaincompress="
+            "threshold=0.025:ratio=3:attack=15:release=450:mix=0.8"
+        )
+    return music + f"[bed];[0:a:0][bed]amix=inputs=2:duration=first:normalize=0,{LIMITER}[a]"
 
 
 def stamp(seconds):
@@ -120,6 +176,10 @@ def render(p, id, report, strict=False):
     meta_info = p.get("meta", {})
     burn = meta_info.get("kind") == "motion-comic" and meta_info.get("burnCaptions", True)
     cues = list(read_cues(srt)) if srt and burn else []
+    warnings = []
+    duck = (
+        p.get("duckMusic") and p["bgm"] and any(s["audio"] and s["audioGain"] for s in p["shots"])
+    )
     with tempfile.TemporaryDirectory(dir=DATA) as d:
         d = Path(d)
         files = []
@@ -130,62 +190,94 @@ def render(p, id, report, strict=False):
             start = float(s["trim"]) if s["video"] else 0
             length = float(s["duration"])
             total += length
-            # Quantize on the cumulative timeline, not on each cut.
-            frames = max(1, round(total * 24) - round((total - length) * 24))
+            frames = shot_frames(total, length)
             dur = frames / 24
             meta = info(path)
             check_range(s, i + 1, meta, strict)
             args = (
-                ["-v", "error"]
+                ["-v", "error", *PROGRESS]
                 + (["-ss", start] if s["video"] else ["-loop", "1", "-framerate", "24"])
                 + input_file(path)
             )
+            if not s["video"]:
+                warnings.append(f"第 {i + 1} 镜只有静帧，请生成或导入动作视频")
+            gain = max(0, min(float(s["audioGain"]), 2))
+            filters = "aresample=48000"
             if s["audio"]:
-                args += input_file(local(s["audio"]))
+                voice = local(s["audio"])
+                args += input_file(voice)
                 audio = "1:a:0"
+                filters = STEREO + ",asetpts=N/SR/TB"
+                if gain:
+                    over, correction = measure_voice(voice, frames, p.get("normalizeVoice"))
+                    if over:
+                        issue = f"第 {i + 1} 镜配音超过画面时长（{dur:.3f} 秒）"
+                        if strict:
+                            raise ValueError(issue + "，请延长镜头或重配")
+                        warnings.append(issue + "，预览已截断尾音")
+                    gain *= correction
             elif meta["audio"]:
                 audio = "0:a:0"
             else:
                 args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
                 audio = "1:a:0"
-            vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,tpad=stop_mode=clone:stop_duration={dur},format=yuv420p"
+            filters += f",volume={gain},apad"
+            if s["audio"] and p.get("normalizeVoice") and s["audioGain"] > 1:
+                # Protect high user gains before converting to 16-bit scratch PCM.
+                filters += "," + LIMITER
+            args += ["-map", "0:V:0"]
+            if duck:
+                # The second, temporary stream only carries replacement voices.
+                # Original dialogue, ambience and sound effects never trigger it.
+                graph = (
+                    f"[{audio}]{filters},asplit[main][key];[key]volume={int(bool(s['audio']))}[sc]"
+                )
+                args += ["-filter_complex", graph, "-map", "[main]", "-map", "[sc]"]
+            else:
+                args += ["-map", audio, "-af", filters]
+            vf = (
+                f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p"
+            )
             track = clip_ass(cues, round((total - length) * 24) / 24, dur, w, h) if cues else ""
             if track:
                 (d / "captions.ass").write_text(track, encoding="utf-8-sig")
-                vf += ",ass=filename=captions.ass"
+            overlay = ",ass=filename=captions.ass" if track else ""
             file = d / f"{i}.mkv"
-            gain = max(0, min(float(s["audioGain"]), 2))
-            ff(
-                args
-                + [
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    audio,
-                    "-vf",
-                    vf,
-                    "-af",
-                    f"aresample=48000,volume={gain},apad",
-                    "-t",
-                    f"{dur:.8f}",
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
-                    "-crf",
-                    "15" if burn else "18",
-                    "-threads",
-                    "4",
-                    "-ar",
-                    "48000",
-                    "-ac",
-                    "2",
-                    "-c:a",
-                    "pcm_s16le",
-                    file,
-                ],
-                cwd=d,
-            )
+            options = [
+                "-t",
+                f"{dur:.8f}",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "15" if burn else "18",
+                "-threads",
+                "4",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+                file,
+            ]
+            # Container duration can include a longer audio track. Check the
+            # actual frame count before allowing a preview-only hold.
+            args += ["-vf"]
+            log = ff(args + [vf + overlay] + options, cwd=d)
+            actual = progress_value(log, "frame")
+            if not actual:
+                raise ValueError(f"第 {i + 1} 镜没有有效画面，请调整入点")
+            if actual < frames:
+                if strict:
+                    raise ValueError(f"第 {i + 1} 镜视频不足，请缩短镜头或调整入点")
+                warnings.append(
+                    f"第 {i + 1} 镜视频不足，预览末尾定格 {(frames - actual) / 24:.2f} 秒"
+                )
+                freeze = f",tpad=stop_mode=clone:stop_duration={dur}"
+                ff(args + [vf + freeze + overlay] + options, cwd=d)
             files.append(f"file '{i}.mkv'\nduration {dur:.8f}\n")
         txt = d / "cuts.txt"
         txt.write_text("".join(files), encoding="ascii")
@@ -198,7 +290,7 @@ def render(p, id, report, strict=False):
                 + input_file(local(p["bgm"]))
                 + [
                     "-filter_complex",
-                    f"[1:a]volume={gain}[b];[0:a][b]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.97[a]",
+                    mix_music(gain, duck),
                     "-map",
                     "0:v:0",
                     "-map",
@@ -230,6 +322,8 @@ def render(p, id, report, strict=False):
             raise ValueError("输出时长或轨道异常，请核查每镜入点")
         dest.with_suffix(".txt").write_text(credit_text, encoding="utf-8-sig")
         result = {"mp4": dest.name, "credits": id + ".txt", "seconds": details["seconds"]}
+        if warnings:
+            result["warnings"] = warnings
         if srt:
             dest.with_suffix(".srt").write_text(srt, encoding="utf-8-sig")
             result["srt"] = id + ".srt"

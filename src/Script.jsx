@@ -74,12 +74,20 @@ export default function Script() {
       </Head>
       <div className="columns">
         <section className="card stack">
-          <Field label="项目名称" value={p.name} on={(name) => change({ name })} />
+          <div className="grid2">
+            <Field label="项目名称" value={p.name} on={(name) => change({ name })} />
+            <Field
+              label="画幅"
+              options={["9:16", "16:9", "1:1"]}
+              value={p.ratio}
+              on={(ratio) => change({ ratio })}
+            />
+          </div>
           <Field
             label="全片风格与制作要求"
             value={p.style}
             on={(style) => change({ style })}
-            placeholder="供自部署模型统一使用"
+            placeholder="如 水彩国漫，暖色逆光，角色服装保持一致"
           />
           <ChapterPicker
             label={p.meta.license ? "原片观察记录" : "小说 / 剧本文本"}
@@ -131,14 +139,14 @@ export default function Script() {
             <B
               icon={Workflow}
               disabled={!p.story.trim() || !canPlan}
-              title={canPlan ? "调用已配置的规划服务" : "请先在模型接口页配置规划服务"}
+              title={canPlan ? "调用已配置的规划服务" : "请先在模型设置的高级设置中配置规划服务"}
               onClick={() => run("model", "plan")}
             >
               模型规划
             </B>
           </div>
           <p>
-            本地规则按标点或换行拆分，无需配置模型。预览后可追加镜头，再到分镜工作台修改画面、对白和时长。每镜默认
+            本地规则按标点或换行拆分，无需配置模型。预览后可追加镜头，再到「分镜画面」补充动作和首帧。每镜默认
             4 秒。
           </p>
         </section>
@@ -150,11 +158,11 @@ export default function Script() {
             {draft && (
               <div className="row">
                 <B onClick={() => D(null)}>取消</B>
-                <B disabled={!draft.length} onClick={() => use(true)}>
+                <B hidden={!p.shots.length} disabled={!draft.length} onClick={() => use(true)}>
                   追加
                 </B>
                 <B kind="primary" disabled={!draft.length} onClick={() => use(false)}>
-                  替换序列
+                  {p.shots.length ? "替换序列" : "采用分镜"}
                 </B>
               </div>
             )}

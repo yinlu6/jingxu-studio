@@ -1,16 +1,31 @@
 import React from "react";
 import { Download, ArrowUp, ArrowDown, AudioLines } from "lucide-react";
-import { useStudio, sec, pad, tc, len, cover, B, Field, Badge, Head, UploadBtn, Empty } from "./shared";
+import {
+  useStudio,
+  sec,
+  pad,
+  tc,
+  len,
+  cover,
+  B,
+  Field,
+  Badge,
+  Head,
+  UploadBtn,
+  Empty,
+} from "./shared";
 
 export default function Timeline() {
-  const { s, n, p, select, move, edit, total, change, media, run, modal, jobs } = useStudio();
+  const { s, n, p, select, move, edit, total, change, media, go, modal, jobs } = useStudio();
   if (!s) return <Empty />;
   const done = jobs.find((x) => x.result?.mp4 && x.result.rev === p.rev);
   return (
     <div className="content">
       <Head
-        title="剪辑与合成"
-        desc={p.shots.length + " 个镜头　·　" + sec(total) + " 秒　·　24 fps　·　按画幅等比缩放，留黑边"}
+        title="剪辑合成"
+        desc={
+          p.shots.length + " 个镜头　·　" + sec(total) + " 秒　·　24 fps　·　按画幅等比缩放，留黑边"
+        }
       >
         <B onClick={() => modal("export")} kind="primary" icon={Download}>
           合成与导出
@@ -18,6 +33,9 @@ export default function Timeline() {
       </Head>
       <div className="assetLayout">
         <div className="stack">
+          {done?.result.warnings?.length > 0 && (
+            <div className="warning">{done.result.warnings.join("\n")}</div>
+          )}
           {done && <video className="movie" controls src={"/exports/" + done.result.mp4} />}
           <section className="card stack">
             <div className="between">
@@ -111,14 +129,14 @@ export default function Timeline() {
               <UploadBtn type="audio" on={(x) => media(x, "audio")}>
                 替换声音
               </UploadBtn>
-              <B icon={AudioLines} onClick={() => run("model", "speech")}>
+              <B icon={AudioLines} onClick={() => go("voice")}>
                 配音
               </B>
             </div>
             {s.audio && (
               <>
                 <audio controls src={s.audio} />
-                <B onClick={() => edit({ audio: "" })}>恢复原声</B>
+                <B onClick={() => media({ url: "" }, "audio")}>改用视频声音</B>
               </>
             )}
             <label className="field">
@@ -132,7 +150,8 @@ export default function Timeline() {
                 onChange={(e) => edit({ audioGain: +e.target.value })}
               />
             </label>
-            <p>替换音轨从本镜起点播放，超长截断，不足补静音。预览合成会将过短视频定格到镜尾。</p>
+            <p>配音从本镜起点播放。配音过长或视频过短时，预览会标出截断或定格，审定版需先修正。</p>
+            <B onClick={() => go("motion")}>{s.video ? "调整动作视频" : "为本镜生成或导入视频"}</B>
           </section>
           <section className="card stack">
             <Field
@@ -144,16 +163,38 @@ export default function Timeline() {
             <Field
               label="字幕模式"
               value={p.meta.kind === "motion-comic" ? "动态漫对白" : "按镜头导出"}
-              on={(value) => change((project) => ({
-                ...project,
-                meta: {
-                  ...project.meta,
-                  kind: value === "动态漫对白" ? "motion-comic" : "",
-                },
-              }), "修改字幕模式")}
+              on={(value) =>
+                change(
+                  (project) => ({
+                    ...project,
+                    meta: {
+                      ...project.meta,
+                      kind: value === "动态漫对白" ? "motion-comic" : "",
+                    },
+                  }),
+                  "修改字幕模式",
+                )
+              }
               options={["按镜头导出", "动态漫对白"]}
               hint="动态漫对白不显示说话人，支持分句，并可在导出时写入画面。"
             />
+          </section>
+          <section className="card stack">
+            <h3>全片混音</h3>
+            {[
+              ["normalizeVoice", "统一配音响度"],
+              ["duckMusic", "有配音时自动降低配乐"],
+            ].map(([key, label]) => (
+              <label className="row check" key={key}>
+                <input
+                  type="checkbox"
+                  checked={!!p[key]}
+                  onChange={(e) => change({ [key]: e.target.checked }, label)}
+                />
+                {label}
+              </label>
+            ))}
+            <small>只对独立音轨生效，原片内的声音不触发。导出预览后试听。</small>
             <UploadBtn type="audio" on={(x) => change({ bgm: x.url })}>
               导入全片配乐
             </UploadBtn>
@@ -174,9 +215,13 @@ export default function Timeline() {
                 <B onClick={() => change({ bgm: "" })}>移除配乐</B>
               </>
             )}
-            <p>配乐循环至片尾。{p.meta.kind === "motion-comic" ?
-              "对白分句输出 SRT。已有精细时间码的镜头会沿用原计时。" :
-              "字幕按镜头时长另存 SRT。"}请在合成后核听混音。</p>
+            <p>
+              配乐循环至片尾。
+              {p.meta.kind === "motion-comic"
+                ? "对白分句输出 SRT。已有精细时间码的镜头会沿用原计时。"
+                : "字幕按镜头时长另存 SRT。"}
+              请在合成后核听混音。
+            </p>
           </section>
         </div>
       </div>

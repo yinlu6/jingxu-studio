@@ -1,9 +1,12 @@
 """Jingxu local studio. Run with Python 3.12."""
 
+import argparse
 import base64
+import getpass
 import json
 import os
 import re
+import subprocess
 import threading
 import urllib.parse
 import zipfile
@@ -19,6 +22,8 @@ from markdown_it import MarkdownIt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import render
+import speech
+import wan
 import winvoice
 from core import (
     DATA,
@@ -66,6 +71,12 @@ SLOTS = {
 }
 CFG = DATA / "models.json"
 settings_lock = threading.Lock()
+CLOUD_ENV = "JX_DASHSCOPE_API_KEY"
+session_token = ""
+NATIVE = {
+    "speech": ("qwen", speech, speech.MODELS),
+    "video": ("wan", wan, (wan.MODEL,)),
+}
 
 
 @app.middleware("http")
@@ -99,7 +110,11 @@ async def invalid(request, e):
 def config():
     cfg = read(CFG) if CFG.exists() else {}
     return {
-        key: dict(label=label, **{k: cfg.get(key, {}).get(k, "") for k in ("url", "model", "env")})
+        key: dict(
+            label=label,
+            provider=cfg.get(key, {}).get("provider", "custom"),
+            **{k: cfg.get(key, {}).get(k, "") for k in ("url", "model", "env")},
+        )
         for key, label in SLOTS.items()
     }
 
@@ -130,8 +145,39 @@ def home():
             )
         ]
     return dict(
-        projects=projects, slots=config(), blank=shot(), sample=read(ROOT / "sample/manifest.json")
+        projects=projects,
+        slots=config(),
+        blank=shot(),
+        sample=read(ROOT / "sample/manifest.json"),
+        cloud={
+            key: dict(provider=name, models=models, url=module.URL, env=CLOUD_ENV)
+            for key, (name, module, models) in NATIVE.items()
+        },
+        keyPresent=bool(session_token or os.environ.get(CLOUD_ENV, "").strip()),
     )
+
+
+def validate_provider(slot, cfg):
+    if cfg["provider"] == "custom":
+        return
+    if slot not in NATIVE or cfg["provider"] != NATIVE[slot][0]:
+        raise ValueError("该任务不支持所选服务")
+    _, module, models = NATIVE[slot]
+    if not module.valid_url(cfg["url"]) or cfg["model"] not in models or cfg["env"] != CLOUD_ENV:
+        raise ValueError("请使用百炼北京的预设模型、服务地址与密钥变量")
+
+
+def cloud_token(slot, cfg, body):
+    # Check again at use time, including settings loaded from disk.
+    validate_provider(slot, cfg)
+    if body.get("expected") != cfg:
+        raise HTTPException(409, "模型配置已变更，请刷新后核对发送内容")
+    if body.get("confirmed") is not True:
+        raise ValueError("请确认本次云端请求和计费")
+    token = session_token or os.environ.get(CLOUD_ENV, "").strip()
+    if not token or not token.isascii() or not token.isprintable():
+        raise ValueError(f"请在启动终端设置 {CLOUD_ENV} 并重启工作台")
+    return token
 
 
 @app.post("/api/models")
@@ -152,6 +198,8 @@ def save_models(body: dict):
             raise ValueError("请输入完整 HTTP(S) 地址，令牌使用环境变量")
         if row["env"] and not re.fullmatch(r"JX_[A-Z0-9_]+", row["env"]):
             raise ValueError("令牌变量请用 JX_ 开头，仅大写字母、数字、下划线")
+        row["provider"] = body[k].get("provider", "custom")
+        validate_provider(k, row)
         out[k] = row
     with settings_lock:
         tmp = CFG.with_suffix(".tmp")
@@ -171,6 +219,8 @@ def create(body: dict):
     else:
         require_fields(body, name=str)
         p = project(body["name"], body.get("story", ""), body.get("mode", "sentence"))
+        if "ratio" in body:
+            p["ratio"] = body["ratio"]
     check_project(p)
     return insert(p)
 
@@ -224,6 +274,20 @@ def split(body: dict):
 def local_voice(body: dict):
     require_fields(body, text=str, voice=str)
     wav = winvoice.synthesize(body["text"], body["voice"], body.get("rate", 1.0))
+    return Response(wav, media_type="audio/wav")
+
+
+@app.post("/api/voice-preview")
+def voice_preview(body: dict):
+    require_fields(body, text=str, voice=str, instructions=str)
+    with settings_lock:
+        cfg = config()["speech"]
+    if cfg["provider"] != "qwen":
+        raise ValueError("请在模型设置选择千问配音")
+    token = cloud_token("speech", cfg, body)
+    wav = speech.synthesize(
+        body["text"], body["voice"], body["instructions"], cfg["model"], token, url=cfg["url"]
+    )
     return Response(wav, media_type="audio/wav")
 
 
@@ -302,6 +366,67 @@ def upload(file: UploadFile):
         raise
 
 
+@app.post("/api/previous-frame")
+def previous_frame(body: dict):
+    """Sample the previous cut on the same 24 fps timeline as the export."""
+    require_fields(body, pid=str, rev=int, shot=str)
+    p = get(body["pid"])
+    if p["rev"] != body["rev"]:
+        raise HTTPException(409, "分镜已变更，请刷新后再取帧")
+    index = next((i for i, s in enumerate(p["shots"]) if s["id"] == body["shot"]), None)
+    if not index or not p["shots"][index - 1]["video"]:
+        raise ValueError("上一镜没有可用视频")
+    previous = p["shots"][index - 1]
+    video = media_file(previous["video"], "video")
+    last = render.frames_for_shot(p, previous) - 1
+    dest = MEDIA / (uid() + ".jpg")
+    try:
+        render.ff(
+            ["-ss", previous["trim"]]
+            + render.input_file(video)
+            + [
+                "-map",
+                "0:V:0",
+                "-vf",
+                f"fps=24,select='eq(n,{last})'",
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                dest,
+            ],
+            90,
+        )
+        if not dest.is_file():
+            raise ValueError("上一镜视频未覆盖整个镜长，请先调整入点或镜长")
+        return check_media(dest)
+    except subprocess.TimeoutExpired:
+        dest.unlink(missing_ok=True)
+        raise ValueError("取帧超时，请缩短上一镜或上传首帧") from None
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+
+
+def keep_sound(p, shot):
+    """Save the selected cut's existing soundtrack locally when replacing its picture."""
+    video = media_file(shot["video"], "video")
+    if not render.info(video)["audio"]:
+        return ""
+    frames = render.frames_for_shot(p, shot)
+    dest = MEDIA / (uid() + ".wav")
+    try:
+        render.ff(
+            ["-ss", shot["trim"]]
+            + render.input_file(video)
+            + ["-t", frames / 24, "-map", "0:a:0", "-ar", 48000, "-ac", 2, dest]
+        )
+        return check_media(dest)["url"]
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+
+
 def invoke(p, body, report, cfg):
     slot = body["slot"]
     if slot == "train" or not cfg["url"] or not cfg["model"]:
@@ -310,6 +435,17 @@ def invoke(p, body, report, cfg):
     selected = [] if slot == "plan" else [s] if s else []
     if slot != "plan" and not selected:
         raise ValueError("请选镜头")
+    if cfg.get("provider") == "wan":
+        result = wan.generate(
+            p, s, cfg["model"], cloud_token(slot, cfg, body), report, check_media, url=cfg["url"]
+        )
+        result["provider"] = "wan"
+        if s["video"] and not s["audio"]:
+            try:
+                result["originalSound"] = keep_sound(p, s)
+            except (ValueError, OSError, subprocess.TimeoutExpired):
+                result["warnings"] = ["原声提取失败，采用此视频后请重新配音。"]
+        return result
     if slot == "joint":
         if not s["group"]:
             raise ValueError("请先指定联合生成组")
@@ -493,7 +629,7 @@ def role_zip(p, asset, j):
                 "README.txt",
                 "选择 base 图和可选的 reference 图，按 prompt.txt 修改。"
                 "original 与 active 用于对照。相同图片只保留一份，详见 character.json。\n"
-                "将成图在「资产与状态 → 角色改稿 → 导入候选图」中导回，核对后再采用。\n",
+                "将成图在「角色素材 → 角色改稿 → 导入候选图」中导回，核对后再采用。\n",
             )
         tmp.replace(final)
     finally:
@@ -624,6 +760,16 @@ def launch(body: dict):
     elif body.get("slot") is not None:
         raise ValueError("导出任务不使用模型接口")
     p = get(body["pid"], body["rev"])
+    if cfg and cfg["provider"] != "custom":
+        if body["slot"] != "video" or cfg["provider"] != "wan":
+            raise ValueError("千问配音请在角色配音页逐句试听后采用")
+        cloud_token("video", cfg, body)
+        target = next((s for s in p["shots"] if s["id"] == body.get("shot")), None)
+        if not target:
+            raise ValueError("请选镜头")
+        if target.get("wanAudio") and body.get("confirmAudio") is not True:
+            raise ValueError("请确认上传本镜配音")
+        wan.validate(p, target, cfg["model"])
     name = {
         "draft": "预览合成",
         "final": "审定合成",
@@ -701,7 +847,12 @@ for route, path in [("static", ROOT / "static"), ("sample", ROOT / "sample"), ("
 if __name__ == "__main__":
     if not (ROOT / "static/app.js").is_file():
         raise SystemExit("请先运行 npm --prefix src ci 和 npm --prefix src run build")
+    parser = argparse.ArgumentParser(description="镜序 · 本地漫剧工作台")
+    parser.add_argument("--cloud", action="store_true", help="在终端安全输入本次使用的百炼北京密钥")
+    if parser.parse_args().cloud and not os.environ.get(CLOUD_ENV, "").strip():
+        session_token = getpass.getpass("百炼北京 API Key（输入不显示，留空跳过） ").strip()
     setup()
+    print(f"工作台已准备好，请打开 http://127.0.0.1:{PORT}/")
     uvicorn.run(
         app, host="127.0.0.1", port=PORT, access_log=False, log_level="warning", proxy_headers=False
     )
