@@ -49,7 +49,6 @@ function Guide({ section }) {
   return (
     <>
       <article dangerouslySetInnerHTML={{ __html: body || "读取中…" }} />
-      {section === "image" && <B disabled>图片模型训练 · 暂未开放</B>}
       {page && <B onClick={() => go(page)}>在专业编辑器中打开{detail}</B>}
     </>
   );

@@ -24,7 +24,15 @@
 
 参考 [千问语音接口](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-http-api)、[系统音色](https://help.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list)、[万相首帧图生视频](https://help.aliyun.com/zh/model-studio/legacy-image-to-video-api-reference/) 与[临时存储限制](https://help.aliyun.com/zh/model-studio/get-temporary-file-url)。
 
+## 单镜表演与配音时间
+
+`shot.voiceLead` 与 `shot.voiceTail` 分别设置独立配音开口前、说完后的最短留白，单位秒。二者均为可选的有限非负数，缺省为 0，镜长减去两项须至少剩 1 毫秒。使用已带停顿的整镜音频时请保留默认值。合成时以 24 fps 实际剪辑帧数核对可用采样数，非静音配音超长会中止预览和审定。开启云端 Wan 配音驱动时，上传的 WAV 也按前留白延迟。
+
+字幕使用扣除留白后的时间窗，未调整的镜头保留已有分句时间码。`shot.motionPlan` 为可选对象，保存 `kind`、`lead`、`body`、`tail` 与 `join`。动作与节奏由前端写入 `shot.prompt`，后端直接传给生成服务。
+
 ## 自部署接口约定 v1
+
+本机已有 Wan 和 ComfyUI 时，可按[本地视频接入说明](comfy-motion.md)启动内置适配器。单镜视频填 `http://127.0.0.1:18766/video` 与 `wan-local`。
 
 下文只适用于 `provider=custom`。连接地址需指向能处理 jingxu/1 JSON 的 POST 路由。可让多个任务共用同一 URL，由 operation 分发。
 
@@ -112,3 +120,7 @@ files 的键与镜头和锁定资产里的媒体路径一致，路径只是查�
 训练 ZIP 中 captions.jsonl 每行一个镜头。image、endImage、poster、video、audio、reference_images 是包内相对路径，缺失为 null 或空列表。references 保留已锁定资产的文字和来源。source_range 是原片时间段，trim 从包内视频开头计秒。recipe.json 存训练意图与分组，sha256.json 用于检查媒体。分镜 SFT 需另行整理原文与人工分镜的输入输出对，偏好训练还需同一条件下明确选择过的正负候选。当前无训练代码、模型文件或对成效的实测。
 
 后端入口为 server.py，镜头结构及规则为 core.py，FFmpeg 和打包为 render.py。前端 JSX 与依赖锁位于 src。运行 npm --prefix src ci 及 npm --prefix src run build 构建浏览器资源。开发时可使用 npm --prefix src run watch 自动重建。模型服务地址在任务入队时确定，配置变化只影响新任务。
+
+## 朗读与原字幕
+
+简洁编辑器调用本机试音和千问试听时，传入的是校对后的朗读文本。自部署语音采用同一处理，在提交单镜任务时附带 `spokenLine`，模型收到的 `shots[0].dialogue` 为读法，`subtitle` 为原台词。未提供读法的旧请求保持原样。项目内的字幕、台词和已有音轨不会被替换。

@@ -36,12 +36,19 @@ export function Player({ compact = false }) {
     const a = audio.current,
       v = video.current;
     if (!a || !v) return;
-    const time = Math.max(0, v.currentTime - s.trim);
+    const time = v.currentTime - s.trim - (s.voiceLead || 0);
+    if (time < 0 || time >= s.duration - (s.voiceTail || 0) - (s.voiceLead || 0)) return a.pause();
     if (v.paused || time >= s.duration || time >= a.duration) return a.pause();
     if (Math.abs(a.currentTime - time) > 0.14) a.currentTime = time;
     if (a.paused) a.play().catch(() => notify("配音无法播放，请检查音频格式"));
   }
   const clip = show === "video" && s.video;
+  useEffect(() => {
+    if (!playing || !clip || !s.audio) return;
+    // timeupdate alone can miss a short line by a quarter second.
+    const id = setInterval(syncVoice, 35);
+    return () => clearInterval(id);
+  }, [playing, clip, s]);
   function play() {
     const v = video.current;
     if (!v) return;
@@ -75,7 +82,7 @@ export function Player({ compact = false }) {
       if (
         voiceLocked ||
         e.target.closest("input,textarea,select,button") ||
-        document.querySelector(".shade")
+        document.querySelector(".shade, dialog[open]")
       )
         return;
       if (e.code === "Space") {

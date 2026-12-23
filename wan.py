@@ -92,9 +92,9 @@ def validate(p, shot, model):
             raise ValueError("请先为本镜采用或导入配音，再开启配音驱动")
         audio = media_file(shot["audio"], "audio")
         frames = render.frames_for_shot(p, shot)
-        over, _ = render.measure_voice(audio, frames, False)
+        over, _ = render.measure_voice(audio, frames, False, shot=shot)
         if over:
-            raise ValueError("配音超过镜长，请先延长镜头或重新配音")
+            raise ValueError("配音超过镜长，请先延长镜头、缩短留白或重新配音")
     return image, _prompt(p, shot), params
 
 
@@ -143,7 +143,7 @@ def _response(response, field="output"):
     return payload[field]
 
 
-def _upload_audio(client, auth, path, duration):
+def _upload_audio(client, auth, path, duration, lead=0):
     # 3–15 s of mono PCM at 24 kHz is well below the 15 MB API limit.
     with TemporaryDirectory(dir=DATA) as tmp:
         wav = Path(tmp) / (uid() + ".wav")
@@ -159,7 +159,7 @@ def _upload_audio(client, auth, path, duration):
                 "-ac",
                 1,
                 "-af",
-                "apad",
+                f"aresample=48000,asetpts=N/SR/TB,adelay={round(lead * 48000)}S:all=1,apad",
                 "-t",
                 duration,
                 "-c:a",
@@ -261,7 +261,9 @@ def generate(p, shot, model, token, report, check_media, *, url=URL):
             if params["audio"]:
                 report("准备配音并上传至百炼临时存储")
                 path = media_file(shot["audio"], "audio")
-                inputs["audio_url"] = _upload_audio(client, auth, path, params["duration"])
+                inputs["audio_url"] = _upload_audio(
+                    client, auth, path, params["duration"], shot.get("voiceLead", 0)
+                )
                 headers["X-DashScope-OssResourceResolve"] = "enable"
             report(f"提交万相单镜 · 720P · {params['duration']} 秒")
             payload = {"model": model, "input": inputs, "parameters": params}

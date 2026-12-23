@@ -84,8 +84,9 @@ def test_wan_returns_a_candidate_without_sending_other_media(studio, project, pr
     assert s["video"] == "/sample/01.mp4" and output["url"] != s["video"]
 
 
+@pytest.mark.parametrize("lead", [0, 0.25])
 def test_wan_uses_only_opted_in_audio_and_pads_short_lines(
-    studio, client, project, provider, monkeypatch
+    studio, client, project, provider, monkeypatch, lead
 ):
     wan, requests, replies = provider
     monkeypatch.setenv(studio.CLOUD_ENV, "token")
@@ -96,7 +97,7 @@ def test_wan_uses_only_opted_in_audio_and_pads_short_lines(
     studio.render.ff(
         ["-f", "lavfi", "-i", "sine=frequency=880:duration=0.5", studio.MEDIA / "short.wav"]
     )
-    s.update(audio="/media/short.wav", duration=1.25)
+    s.update(audio="/media/short.wav", duration=1.25, voiceLead=lead, voiceTail=0.5)
     assert wan.validate(project, s, wan.MODEL)[2]["duration"] == 2
     s["wanAudio"] = True
     save(client, project)
@@ -128,6 +129,8 @@ def test_wan_uses_only_opted_in_audio_and_pads_short_lines(
     assert upload.url.host == httpx.URL(UPLOAD).host and "Authorization" not in upload.headers
     with wave.open(io.BytesIO(upload.content[upload.content.index(b"RIFF") :])) as wav:
         assert wav.getnchannels() == 1 and wav.getnframes() == wav.getframerate() * 3
+        if lead:
+            assert not any(wav.readframes(5700))
         assert any(wav.readframes(24000)) and not any(wav.readframes(48000))
     assert post.headers["X-DashScope-OssResourceResolve"] == "enable"
     body = json.loads(post.content)
@@ -180,7 +183,11 @@ def test_overlong_dub_or_untrusted_storage_never_receives_audio(studio, project,
     with pytest.raises(ValueError, match="超过镜长"):
         wan.generate(project, target, wan.MODEL, "token", lambda _: None, studio.check_media)
     assert not requests
-    target["duration"] = 2
+    target.update(duration=2, voiceLead=0.6, voiceTail=0.5)
+    with pytest.raises(ValueError, match="超过镜长.*留白"):
+        wan.generate(project, target, wan.MODEL, "token", lambda _: None, studio.check_media)
+    assert not requests
+    target.update(voiceLead=0.2, voiceTail=0.3)
     replies.append(
         {
             "data": dict(

@@ -16,6 +16,8 @@ import { MatchCut } from "./ShotPanels";
 import { jobKey, waiting, Optimize } from "./flowShared";
 import VoiceTake from "./VoiceTake";
 import useAdopt from "./useAdopt";
+import { Rhythm, Schedule } from "./Rhythm";
+import { direct, planOf, suggest } from "./pacing.mjs";
 
 const steps = [
   ["image", "画面", Picture],
@@ -173,7 +175,14 @@ function EditShot({ step, choose }) {
       placeholder="写清谁在什么地方，做了什么动作。"
       value={s.description}
       onChange={(e) =>
-        edit({ description: e.target.value, ...(s.prompt === s.description ? { prompt: "" } : {}) })
+        edit({
+          description: e.target.value,
+          ...(s.motionPlan
+            ? direct({ ...s, description: e.target.value }, planOf(s))
+            : s.prompt === s.description
+              ? { prompt: "" }
+              : {}),
+        })
       }
     />
   );
@@ -235,7 +244,15 @@ function EditShot({ step, choose }) {
             area
             rows={2}
             value={s.dialogue}
-            on={(dialogue) => edit({ dialogue })}
+            on={(dialogue) => {
+              const next = { ...s, dialogue };
+              edit({
+                dialogue,
+                ...(!s.audio && !s.video
+                  ? direct(next, { ...suggest(next), join: !!s.motionPlan?.join })
+                  : {}),
+              });
+            }}
             placeholder="无对白可直接跳过"
           />
           <VoiceTake compact />
@@ -379,7 +396,9 @@ function Shot() {
         {job ? (
           <Result job={job} dismiss={dismiss} choose={choose} />
         ) : (
-          <EditShot step={step} choose={choose} />
+          <Rhythm>
+            <EditShot step={step} choose={choose} />
+          </Rhythm>
         )}
       </div>
     </section>
@@ -408,6 +427,7 @@ export default function Make({ render, sending, movie }) {
             <button onClick={() => flush().catch(() => {})}>{status}</button>
           </small>
         </div>
+        <Schedule local />
         <B kind={missing ? "" : "primary"} disabled={sending} onClick={render}>
           {waiting(movie) ? "查看合成进度" : ready ? "查看成片" : "合成预览"}
           <ArrowRight size={16} />

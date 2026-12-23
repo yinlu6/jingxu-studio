@@ -1,3 +1,5 @@
+import { spokenLine } from "./Reading";
+import { recorded } from "./pacing.mjs";
 import React, { useEffect, useState, useRef } from "react";
 import {
   ChevronDown,
@@ -240,6 +242,14 @@ function App() {
       wanAudio: !!x.wanAudio,
       videoModel: x.videoModel || "",
       duration: x.duration,
+      voiceLead: x.voiceLead || 0,
+      voiceTail: x.voiceTail || 0,
+      videoSeconds: x.videoSeconds || 0,
+      voiceSeconds: x.voiceSeconds || 0,
+      preTimed: !!x.preTimed,
+      motionPlan: x.motionPlan,
+      generatedPrompt: x.generatedPrompt,
+      basePrompt: x.basePrompt,
       trim: x.trim,
       prompt: x.prompt,
       strategy: x.strategy,
@@ -268,19 +278,33 @@ function App() {
         ? {
             video: m.url,
             poster: m.image || "",
-            duration: m.seconds || s.duration,
+            videoSeconds: m.seconds || 0,
             trim: 0,
             videoModel: "",
           }
         : key === "image"
           ? { image: m.url, poster: "" }
           : key === "audio"
-            ? { audio: m.url, wanAudio: false }
+            ? { audio: m.url, wanAudio: false, voiceSeconds: m.seconds || 0 }
             : { [key]: m.url };
     change(
       (q) => ({
         ...q,
-        shots: q.shots.map((x) => (x.id === origin ? candidate(x, patch, "替换前的版本") : x)),
+        shots: q.shots.map((x) =>
+          x.id === origin
+            ? candidate(
+                x,
+                {
+                  ...patch,
+                  ...(key === "audio" ? { ...recorded(x, m.seconds), preTimed: false } : {}),
+                  ...(key === "video"
+                    ? { duration: x.motionPlan ? x.duration : m.seconds || x.duration }
+                    : {}),
+                },
+                "替换前的版本",
+              )
+            : x,
+        ),
       }),
       "导入镜头素材",
     );
@@ -326,6 +350,7 @@ function App() {
         pid: q.id,
         rev: q.rev,
         slot,
+        ...(slot === "speech" && s ? { spokenLine: spokenLine(q, s) } : {}),
         shot: s?.id,
         expected: slot ? h.slots[slot] : undefined,
       });

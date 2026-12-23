@@ -10,7 +10,7 @@ from pathlib import Path
 import imageio_ffmpeg
 
 from captions import clip_ass, episode_cues, read_cues
-from core import DATA, OUT, ROOT, audit, dump, hashfile, local, media_file, sample
+from core import DATA, OUT, ROOT, audit, dump, hashfile, local, media_file, sample, voice_gaps
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 PROGRESS = ["-nostats", "-progress", "pipe:2"]
@@ -87,14 +87,33 @@ def progress_value(log, key):
     return int(values[-1])
 
 
-def measure_voice(path, frames, normalize):
-    # Count decoded samples, not the container duration (e.g. MP3 encoder padding).
+def voice_samples(shot, frames):
+    lead, tail = voice_gaps(shot)
+    start = round(lead * 48000)
+    return start, frames * 2000 - start - round(tail * 48000)
+
+
+def measure_voice(path, frames, normalize, shot=None):
     # At 24 fps, exactly 2,000 stereo sample pairs fit in each output frame.
-    samples = frames * 2000
+    samples = voice_samples(shot, frames)[1] if shot is not None else frames * 2000
+    if samples <= 0:
+        return True, 1
+    count, correction = probe_voice(path, samples, normalize)
+    return count > samples, correction
+
+
+def probe_voice(path, samples, normalize=False, timeout=900):
+    """Count decoded samples up to the first excess sample, including at upload time."""
     filters = f"{STEREO},atrim=end_sample={samples + 1},asetpts=N/SR/TB"
     if normalize:
         filters += ",ebur128=peak=true:framelog=verbose"
-    log = ff(PROGRESS + input_file(path) + ["-map", "0:a:0", "-af", filters, "-f", "null", "-"])
+    log = ff(
+        PROGRESS
+        + ["-xerror"]
+        + input_file(path)
+        + ["-map", "0:a:0", "-af", filters, "-f", "null", "-"],
+        timeout,
+    )
     count = round(progress_value(log, "out_time_us") * 48000 / 1_000_000)
     if not count:
         raise ValueError("配音没有可播放的音频")
@@ -106,7 +125,7 @@ def measure_voice(path, frames, normalize):
         # silence and clips shorter than the 400 ms loudness measurement window.
         if loudness and peak and float(loudness[1]) > -70:
             correction = min(12, -18 - float(loudness[1]), -2 - float(peak[1]))
-    return count > samples, 10 ** (correction / 20)
+    return count, 10 ** (correction / 20)
 
 
 def mix_music(gain, duck):
@@ -127,14 +146,16 @@ def stamp(seconds):
 def subtitles(p):
     # The episode may carry time-coded dialogue finer than the shot boundaries.
     authored = p.get("meta", {}).get("subtitles")
+    timed = False
     if isinstance(authored, dict) and isinstance(authored.get("srt"), str):
         signature = [
             [s[key] for key in ("id", "trim", "duration", "speaker", "dialogue", "video", "audio")]
             for s in p["shots"]
         ]
-        if authored.get("timing") == signature:
+        timed = authored.get("timing") == signature
+        if timed and not any(s.get("voiceLead") or s.get("voiceTail") for s in p["shots"]):
             return authored["srt"]
-    if p.get("meta", {}).get("kind") == "motion-comic":
+    if timed or p.get("meta", {}).get("kind") == "motion-comic":
         return "\n".join(
             f"{i}\n{stamp(a)} --> {stamp(b)}\n{text}\n"
             for i, (a, b, text) in enumerate(episode_cues(p, authored), 1)
@@ -145,7 +166,8 @@ def subtitles(p):
         end = t + float(s["duration"])
         if s["dialogue"].strip():
             line = (s["speaker"] + "：" if s["speaker"] else "") + s["dialogue"].strip()
-            result.append(f"{len(result) + 1}\n{stamp(t)} --> {stamp(end)}\n{line}\n")
+            lead, tail = voice_gaps(s)
+            result.append(f"{len(result) + 1}\n{stamp(t + lead)} --> {stamp(end - tail)}\n{line}\n")
         t = end
     return "\n".join(result)
 
@@ -209,12 +231,14 @@ def render(p, id, report, strict=False):
                 audio = "1:a:0"
                 filters = STEREO + ",asetpts=N/SR/TB"
                 if gain:
-                    over, correction = measure_voice(voice, frames, p.get("normalizeVoice"))
+                    delay, available = voice_samples(s, frames)
+                    over, correction = measure_voice(voice, frames, p.get("normalizeVoice"), shot=s)
                     if over:
-                        issue = f"第 {i + 1} 镜配音超过画面时长（{dur:.3f} 秒）"
-                        if strict:
-                            raise ValueError(issue + "，请延长镜头或重配")
-                        warnings.append(issue + "，预览已截断尾音")
+                        raise ValueError(
+                            f"第 {i + 1} 镜配音超过画面时长。扣除前后留白后可用 {max(0, available) / 48000:.3f} 秒，请延长画面、缩短留白或重配"
+                        )
+                    if delay:
+                        filters += f",adelay={delay}S:all=1"
                     gain *= correction
             elif meta["audio"]:
                 audio = "0:a:0"

@@ -1,3 +1,4 @@
+import { recorded } from "./pacing.mjs";
 import { useStudio } from "./shared";
 
 export default function useAdopt() {
@@ -38,17 +39,24 @@ export default function useAdopt() {
                   y.kind === "video"
                     ? {
                         video: y.url,
+                        videoSeconds: y.seconds || 0,
                         poster: y.image || "",
                         trim: 0,
                         videoModel: r.model,
                         ...(r.provider === "wan" ? { strategy: "图生视频" } : {}),
                         ...(!x.audio && keepSound && r.originalSound
-                          ? { audio: r.originalSound }
+                          ? { audio: r.originalSound, voiceLead: 0, voiceTail: 0, preTimed: true }
                           : {}),
                       }
                     : y.kind === "image"
                       ? { image: y.url, poster: "" }
-                      : { audio: y.url, wanAudio: false },
+                      : {
+                          audio: y.url,
+                          preTimed: false,
+                          wanAudio: false,
+                          voiceSeconds: y.seconds || 0,
+                          ...recorded(x, y.seconds),
+                        },
                   "采用 " + r.model + " 前",
                 );
           }),

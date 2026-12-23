@@ -342,6 +342,12 @@ def check_media(file):
     )
     poster = MEDIA / (file.stem + ".jpg") if media == "video" else None
     try:
+        if media == "audio" and details["seconds"] <= 600:
+            # The media header rounds to 10 ms. Size new dialogue shots from the
+            # actual 48 kHz sample count, using the same filters as the final render.
+            count, _ = render.probe_voice(file, 600 * 48000, timeout=60)
+            value["seconds"] = count / 48000
+            return value
         render.ff(args + (["-q:v", "3", poster] if poster else ["-f", "null", "-"]), 60)
         if poster:
             if not poster.is_file() or not poster.stat().st_size:
@@ -481,6 +487,10 @@ def invoke(p, body, report, cfg):
             k: v for k, v in x.items() if k not in ("candidates", "originalVideo", "originalImage")
         }
         row["prior"] = priors[x["id"]]
+        if slot == "speech" and body.get("spokenLine"):
+            require_fields(body, spokenLine=str)
+            row["subtitle"] = x["dialogue"]
+            row["dialogue"] = body["spokenLine"]
         # A shot needs the approved reference, never the artist's private drafts.
         row.pop("roleReview", None)
         row["assets"] = [
@@ -516,7 +526,26 @@ def invoke(p, body, report, cfg):
         header["Authorization"] = "Bearer " + token
     report("请求自部署 API · " + cfg["model"])
     with httpx.Client(timeout=900, trust_env=False) as client:
-        res = client.post(cfg["url"], json=req, headers=header)
+        local_motion = (
+            slot == "video"
+            and cfg["model"] == "wan-local"
+            and httpx.URL(cfg["url"]).host in {"127.0.0.1", "localhost"}
+        )
+        try:
+            res = client.post(cfg["url"], json=req, headers=header)
+        except httpx.TransportError:
+            if local_motion:
+                raise ValueError("本地视频适配器连接失败，请检查端口及 ComfyUI 任务队列") from None
+            raise
+        if local_motion and not res.is_success and len(res.content) < 4096:
+            try:
+                error = res.json()
+            except ValueError:
+                error = {}
+            if isinstance(error, dict) and error.get("adapter") == "jingxu-comfy/1":
+                detail = error.get("detail")
+                if isinstance(detail, str) and detail.isprintable():
+                    raise ValueError("本地视频 · " + detail[:240])
         res.raise_for_status()
         data = res.json()
     if slot == "plan":

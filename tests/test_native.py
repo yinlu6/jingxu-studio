@@ -234,7 +234,8 @@ def test_simple_guides(client):
     html = client.get("/api/guide/optimize").text
     for label in ["剧本", "画面", "配音", "动作", "成片"]:
         assert f"<h2>优化{label}</h2>" in html
-    assert "图片模型训练暂未开放" in html
+    assert "图片模型训练" not in html
+    assert "校对读音" in html and "调节奏" in html
     assert "用样片体验" in client.get("/api/guide/guide").text
     assert "专业编辑器" in client.get("/api/guide/advanced").text
     assert client.get("/api/guide/missing").status_code == 404

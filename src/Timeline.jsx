@@ -150,7 +150,7 @@ export default function Timeline() {
                 onChange={(e) => edit({ audioGain: +e.target.value })}
               />
             </label>
-            <p>配音从本镜起点播放。配音过长或视频过短时，预览会标出截断或定格，审定版需先修正。</p>
+            <p>配音按设定的留白延迟开口。人声超长时合成会停下并提示镜号。审定前请补足视频时长。</p>
             <B onClick={() => go("motion")}>{s.video ? "调整动作视频" : "为本镜生成或导入视频"}</B>
           </section>
           <section className="card stack">
