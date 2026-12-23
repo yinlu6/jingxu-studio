@@ -49,6 +49,28 @@ def test_edit_subshot_without_moving_the_next_line(comic):
     assert subtitles(comic) == source["srt"].replace("第一行", "只改这里")
 
 
+def test_voice_gaps_retime_only_the_edited_shot(comic):
+    from render import subtitles
+
+    source = comic["meta"]["subtitles"]
+    source["srt"] = (
+        "1\n00:00:00,200 --> 00:00:00,600\n前\n\n"
+        "2\n00:00:00,800 --> 00:00:01,200\n句\n\n"
+        "3\n00:00:02,350 --> 00:00:03,750\n来吧\n"
+    )
+    assert subtitles(comic) == source["srt"]
+    first = comic["shots"][0]
+    first.update(voiceLead=0.4, voiceTail=0.4)
+    out = subtitles(comic)
+    assert "00:00:00,400 --> 00:00:00,880\n前" in out
+    assert "00:00:01,120 --> 00:00:01,600\n句" in out
+    assert "00:00:02,350 --> 00:00:03,750\n来吧" in out
+    first["audio"] = "/media/new.wav"
+    assert "00:00:00,400 --> 00:00:01,600\n前句" in subtitles(comic)
+    first.update(voiceLead=0, voiceTail=0, audio=source["timing"][0][-1])
+    assert subtitles(comic) == source["srt"]
+
+
 def test_cues_follow_moved_shots(comic):
     from render import subtitles
 

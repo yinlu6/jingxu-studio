@@ -110,22 +110,79 @@ def test_legacy_mix_does_not_change_per_shot_levels(clip, tmp_path):
     assert level(1, 200) == pytest.approx(level(2, 200), rel=0.08)
 
 
-def test_preview_warns_and_final_refuses_incomplete_picture_or_voice(clip):
+def test_preview_or_final_never_truncate_voice_and_final_requires_full_video(clip):
     from core import OUT, uid
     from render import render
 
     p = episode(clip, tone(800, duration=1), "")
     p["shots"][1]["duration"] = 1
+    for strict in (False, True):
+        with pytest.raises(ValueError, match="第 1 镜配音.*0.750 秒"):
+            render(p, uid(), lambda _: None, strict=strict)
+    p["shots"][0]["audioGain"] = 0
     draft = render(p, uid(), lambda _: None)
-    first, second = draft["warnings"]
-    assert "第 1 镜配音" in first and "截断" in first
+    [second] = draft["warnings"]
     assert "第 2 镜视频不足" in second and "定格 0.25 秒" in second
     assert imageio_ffmpeg.count_frames_and_secs(str(OUT / draft["mp4"]))[0] == 42
-    with pytest.raises(ValueError, match="第 1 镜配音"):
-        render(p, uid(), lambda _: None, strict=True)
-    p["shots"][0]["audioGain"] = 0
     with pytest.raises(ValueError, match="第 2 镜视频不足"):
         render(p, uid(), lambda _: None, strict=True)
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_voice_gaps_leave_real_silence_and_keep_subtitles_in_time(clip, tmp_path, normalize):
+    from core import OUT, uid
+    from render import ff, input_file, render, subtitles
+
+    p = episode(clip, tone(800, duration=0.25))
+    p["normalizeVoice"] = normalize
+    s = p["shots"][0]
+    s.update(voiceLead=0.25, voiceTail=0.25, speaker="甲", dialogue="好")
+    assert "00:00:00,250 --> 00:00:00,500\n甲：好" in subtitles(p)
+    result = render(p, uid(), lambda _: None, strict=True)
+    raw = tmp_path / "audio.pcm"
+    ff(input_file(OUT / result["mp4"]) + ["-ac", "1", "-ar", "8000", "-f", "s16le", raw])
+    samples = struct.unpack_from("<6000h", raw.read_bytes())
+    # Ignore AAC transients near the voiced section boundaries.
+    assert max(map(abs, samples[:1800] + samples[4200:])) < 10
+    assert max(map(abs, samples[2200:3800])) > 1000
+    s["voiceTail"] += 1 / 48000
+    with pytest.raises(ValueError, match="第 1 镜配音.*留白"):
+        render(p, uid(), lambda _: None, strict=True)
+
+
+def test_voice_gaps_validate_and_legacy_projects_round_trip(client, project):
+    from core import check_project
+
+    from .helpers import save
+
+    s = project["shots"][0]
+    for field in ("voiceLead", "voiceTail"):
+        s.pop(field, None)
+    check_project(project)
+    for field in ("voiceLead", "voiceTail"):
+        for value in (True, -0.01, float("nan"), float("inf"), "0.3"):
+            s[field] = value
+            with pytest.raises(ValueError, match="配音前后留白"):
+                check_project(project)
+        s.pop(field)
+    s.update(voiceLead=s["duration"] / 2, voiceTail=s["duration"] / 2)
+    with pytest.raises(ValueError, match="配音前后留白"):
+        check_project(project)
+    s.update(voiceLead=0.2, voiceTail=0.3, motionPlan=[])
+    with pytest.raises(ValueError, match="motionPlan"):
+        check_project(project)
+    s["motionPlan"] = dict(kind="动作", lead=0.2, body=1, tail=0.3, join="承接")
+    save(client, project)
+    assert client.get("/api/project/" + project["id"]).json() == project
+
+
+def test_upload_uses_precise_voice_duration_for_auto_sizing(client, studio):
+    path = studio.local(tone(800, duration=0.251))
+    result = client.post(
+        "/api/upload", files={"file": ("voice.wav", path.read_bytes(), "audio/wav")}
+    )
+    result.raise_for_status()
+    assert result.json()["seconds"] == 0.251
 
 
 def test_preview_distinguishes_stills_from_video(clip):

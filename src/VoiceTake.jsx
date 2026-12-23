@@ -1,3 +1,4 @@
+import { Reading, spokenLine } from "./Reading";
 import React, { useEffect, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { useStudio, B, Field, UploadBtn, api, len } from "./shared";
@@ -16,12 +17,12 @@ const flashVoices = [
   ["baianran_v3.1", "白安然 · 女声"],
 ];
 const directions = {
-  自然对白: "用普通话，像面对面交谈，重音放在关键词上，句尾自然收住。",
+  自然对白: "用标准普通话，面对面说给身边的人听。词组自然连读，轻声放松，句尾收住。",
   压低声音: "用普通话，怕被人听见，贴近对方轻声说，句子之间微微停顿。",
   急切追问: "用普通话，急着确认真相，前半句稍快，问到关键处短暂停顿。",
   克制愤怒: "用普通话，压着火气，放慢语速，最后几个字咬重，别喊出来。",
   含泪: "用普通话，强忍眼泪，声音轻微颤抖，句尾气息渐弱。",
-  旁白: "用普通话，像向朋友讲故事，转折处稍作停顿，语气平实。",
+  旁白: "用标准普通话，像向朋友讲亲身经历，词组连读，转折处稍作停顿，轻重自然。",
 };
 
 // Match the renderer's cumulative timeline and Python's ties-to-even rounding.
@@ -35,8 +36,9 @@ function Timing({ src, preview }) {
   const [seconds, setSeconds] = useState(0);
   const start = len(p.shots.slice(0, n));
   const duration = Math.max(1, frame(start + Number(s.duration)) - frame(start)) / 24;
-  const over = seconds > duration;
-  const target = Math.ceil((Math.ceil(seconds * 24) / 24) * 100) / 100;
+  const needed = seconds + (s.voiceLead || 0) + (s.voiceTail || 0);
+  const over = needed > duration + 0.00001;
+  const target = Math.ceil(needed * 24) / 24;
   return (
     <>
       <audio
@@ -52,7 +54,7 @@ function Timing({ src, preview }) {
       {seconds > 0 && (
         <small style={{ color: over ? "var(--red)" : undefined }}>
           音轨 {seconds.toFixed(2)} 秒 · 画面 {duration.toFixed(2)} 秒
-          {over && " · 预览会截断尾音，审定版需延长镜头或重配。"}
+          {over && " · 需延长画面或重配，避免截断。"}
         </small>
       )}
       {over && target <= 600 && (
@@ -100,21 +102,22 @@ function TakeEditor({ compact }) {
     [take],
   );
 
-  const actor = s.speaker.trim();
+  const actor = s.speaker.trim().replace(/[·・](?:心声|独白)$/u, "");
   const choices = cfg.model === "qwen-audio-3.1-tts-flash" ? flashVoices : voices;
   const cast = p.meta?.voiceCast || {};
   const saved = actor ? (Object.hasOwn(cast, actor) ? cast[actor] : null) : s.voiceId;
-  const narrator = /旁白|解说/.test(actor);
+  const narrator = /旁白|解说|心声|独白/.test(s.speaker);
   const available = choices.find(([id]) => !Object.values(cast).includes(id));
   const voice = choices.some(([id]) => id === saved)
     ? saved
-    : narrator
+    : narrator && actor === s.speaker.trim()
       ? "longanfengyue_v3.1"
       : /女|姑娘|妈妈/.test(actor)
         ? "longanlingxin_v3.1"
         : available?.[0] || choices[0][0];
   const instructions = s.voiceDirection ?? (narrator ? directions.旁白 : directions.自然对白);
-  const tooLong = Array.from(s.dialogue).length > 200;
+  const spoken = spokenLine(p, s);
+  const tooLong = Array.from(spoken).length > 200 || (!spoken && !!s.dialogue);
 
   function cancel() {
     request.current?.abort();
@@ -155,8 +158,8 @@ function TakeEditor({ compact }) {
     setPending("preview");
     try {
       const body = local
-        ? { text: s.dialogue, voice: windowsVoice, rate }
-        : { text: s.dialogue, voice, instructions, expected: cfg, confirmed: true };
+        ? { text: spoken, voice: windowsVoice, rate }
+        : { text: spoken, voice, instructions, expected: cfg, confirmed: true };
       const res = await fetch(local ? "/api/local-voice" : "/api/voice-preview", {
         method: "POST",
         signal: controller.signal,
@@ -334,20 +337,21 @@ function TakeEditor({ compact }) {
   );
   const audioNote = (
     <small>
-      配音从镜头起点播放，替换整条原声和音效。全片配乐保留。
+      配音按留白延后开口，替换整条原声和音效。全片配乐保留。
       {s.audio && s.video && "若视频无声，改用视频声音后本镜将静音。"}
     </small>
   );
 
   return (
     <div className="stack" style={{ gap: 10 }}>
+      <Reading locked={locked} />
       {!compact && settings}
       {canPreview || take || pending ? (
         <>
           {!s.dialogue.trim() ? (
             !compact && <small>先输入一句台词，再生成试听。</small>
           ) : tooLong ? (
-            <small>台词超过 200 字符，请先拆分。</small>
+            <small>请检查朗读文本，需在 1 到 200 字之间。</small>
           ) : compact ? (
             take && <small>请先采用或放弃试听，再切换镜头。</small>
           ) : (

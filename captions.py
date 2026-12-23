@@ -84,6 +84,7 @@ def episode_cues(p, authored):
     t = 0
     for shot in p["shots"]:
         sid, duration = shot["id"], shot["duration"]
+        lead, end = shot.get("voiceLead", 0), duration - shot.get("voiceTail", 0)
         line = shot["dialogue"].strip()
         base = indexes.get(sid, (0, {}))[1]
         cues = original.get(sid, [])
@@ -93,6 +94,15 @@ def episode_cues(p, authored):
             or shot["audio"] != base["audio"]
         ):
             cues = []
+        if cues and (lead or end < duration):
+            # Preserve relative pauses inside this shot without changing any other shot.
+            origin, limit = cues[0][0], cues[-1][1]
+            if limit > origin:
+                scale = (end - lead) / (limit - origin)
+                cues = [
+                    (lead + (a - origin) * scale, lead + (b - origin) * scale, text)
+                    for a, b, text in cues
+                ]
         if line == base.get("dialogue", "").strip() and cues:
             # Unedited dialogue keeps sub-shot timing, including multiple distinct cues.
             for a, b, text in cues:
@@ -104,9 +114,9 @@ def episode_cues(p, authored):
                 for (a, b, _), caption in zip(cues, lines, strict=True):
                     yield t + max(a, 0), t + min(b, duration), caption
             else:
-                a, b = (max(0, cues[0][0]), min(cues[-1][1], duration)) if cues else (0, duration)
+                a, b = (max(lead, cues[0][0]), min(cues[-1][1], end)) if cues else (lead, end)
                 if b <= a:
-                    a, b = 0, duration
+                    a, b = lead, end
                 yield from split_time(t + a, t + b, lines)
         t += duration
 

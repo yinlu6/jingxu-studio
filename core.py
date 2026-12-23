@@ -84,6 +84,8 @@ def shot(desc="", **extra):
         video="",
         audio="",
         audioGain=1,
+        voiceLead=0,
+        voiceTail=0,
         trim=0,
         prompt=desc,
         refs=[],
@@ -408,6 +410,16 @@ def adopt_role(p, asset, index):
         flags[asset["id"]] = f"{asset['name']} v{index + 1}"
 
 
+def voice_gaps(shot):
+    lead, tail = shot.get("voiceLead", 0), shot.get("voiceTail", 0)
+    duration = shot["duration"]
+    if not all(type(x) in (int, float) and 0 <= x < duration for x in (lead, tail)):
+        raise ValueError("配音前后留白须为非负秒数，且小于镜长")
+    if duration - lead - tail < 0.001 - 1e-10:
+        raise ValueError("配音前后留白合计须小于镜长，至少留出 1 毫秒")
+    return lead, tail
+
+
 def check_structure(p):
     require_fields(p, shots=list, assets=list)
     if len(p["shots"]) > 1000:
@@ -436,6 +448,9 @@ def check_structure(p):
         )
         if type(s.get("duration")) not in (int, float) or not 0.04 <= s["duration"] <= 600:
             raise ValueError("每镜时长须为 0.04 到 600 秒")
+        voice_gaps(s)
+        if "motionPlan" in s:
+            require_fields(s, motionPlan=dict)
         if not all(isinstance(x, str) for x in s["refs"]):
             raise ValueError("参考素材编号无效")
         if "roleReview" in s and (

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useStudio, api, B } from "./shared";
 import Make from "./Make";
+import { breakdown } from "./pacing.mjs";
 
 import { jobKey, waiting, Optimize } from "./flowShared";
 
@@ -68,10 +69,8 @@ function Write({ revise }) {
       : { story: "", name: "", ratio: "9:16" };
   });
   const { name, story, ratio } = draft;
-  const lines = story
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const rows = React.useMemo(() => breakdown(story), [story]);
+  const runtime = Math.round(rows.reduce((t, row) => t + row.duration, 0));
   function field(key) {
     return {
       value: draft[key],
@@ -88,14 +87,40 @@ function Write({ revise }) {
   }
   async function create(sample) {
     try {
+      if (!sample && rows.some((x) => x.tooLong))
+        return notify("有一段对白超过十分钟，请按说话停顿拆成几行。");
       setBusy(true);
       await flush();
       const project = await api(
         "create",
         sample
           ? { sample: true }
-          : { name: name.trim() || lines[0].slice(0, 16), story, ratio, mode: "storyboard" },
+          : {
+              name: name.trim() || (rows[0].scene || rows[0].description).slice(0, 16),
+              story: rows
+                .map(
+                  (row) =>
+                    row.description +
+                    (row.dialogue ? "｜" + (row.speaker || "待确认") + "：" + row.dialogue : ""),
+                )
+                .join("\n"),
+              ratio,
+              mode: "storyboard",
+            },
       );
+      if (!sample) {
+        // Both the standalone and the hosted editors use the same beat sheet.
+        project.story = story;
+        project.shots = project.shots.map((s, i) => ({
+          ...s,
+          ...rows[i],
+          title: rows[i].description.slice(0, 14),
+          before: rows[i - 1]?.description || "",
+          after: rows[i + 1]?.description || "",
+        }));
+        const { rev } = await api("save", { project, label: "按表演节奏排镜" });
+        project.rev = rev;
+      }
       await open(project.id, project);
       if (!sample) localStorage.removeItem(storage);
       window.scrollTo(0, 0);
@@ -114,7 +139,7 @@ function Write({ revise }) {
       <p>
         {revise
           ? "重新拆分会新建作品，原项目的镜头和素材仍会保留。"
-          : "一行一个镜头。先写画面，有对白时在后面加「｜角色：台词」。"}
+          : "粘贴小说或分镜稿。引号内会提取为对白，也可以写「画面｜角色：台词」。"}
       </p>
       <section className="scriptPaper">
         <div className="between">
@@ -138,14 +163,18 @@ function Write({ revise }) {
           }
         />
         <div className="between wrap">
-          <small>{lines.length ? "共 " + lines.length + " 镜" : "可直接粘贴剧本"}</small>
+          <small>
+            {rows.length
+              ? rows.length + " 镜 · 预计 " + runtime + " 秒"
+              : "自动安排动作、对白和停顿"}
+          </small>
           <div className="row wrap">
             {revise && (
               <B kind="plain" onClick={() => go("make")}>
                 返回原分镜
               </B>
             )}
-            <B kind="primary" disabled={!lines.length || busy} onClick={() => create(false)}>
+            <B kind="primary" disabled={!rows.length || busy} onClick={() => create(false)}>
               {revise ? "另存为新分镜" : "生成分镜"}
               <ArrowRight size={16} />
             </B>
@@ -258,6 +287,14 @@ export default function Flow() {
       select(pending);
       go("make");
       return;
+    }
+    const short = p.shots.findIndex(
+      (x) => x.video && x.videoSeconds && +x.trim + +x.duration > x.videoSeconds + 0.02,
+    );
+    if (short >= 0) {
+      select(short);
+      go("make");
+      return notify("第 " + (short + 1) + " 镜视频太短，请缩短节奏或补拍视频。");
     }
     const missing = p.shots.findIndex((x) => !x.video && !x.image);
     if (missing >= 0) {
