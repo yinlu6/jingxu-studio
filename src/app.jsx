@@ -13,6 +13,9 @@ import { StudioContext, uid, nav, len, api, B, wanSeconds } from "./shared";
 
 import { createRoot } from "react-dom/client";
 import Board from "./Board";
+import Flow from "./Flow";
+import { FlowDialog } from "./FlowDialog";
+import { jobKey } from "./flowShared";
 import Script from "./Script";
 import Assets from "./Assets";
 import QC from "./QC";
@@ -27,14 +30,17 @@ function App() {
   const [h, H] = useState(),
     [p, P] = useState(),
     [idx, iSet] = useState(0),
-    [page, pg] = useState("board"),
+    [page, pg] = useState("write"),
     [dialog, modal] = useState(""),
     [toast, T] = useState(""),
     [status, S] = useState("已保存"),
     [jobs, J] = useState([]),
+    [jobsReady, readyJobs] = useState(false),
+    [voiceLocked, lockVoice] = useState(false),
     [audit, A] = useState({ shots: [], world: {} }),
     [guide, G] = useState("guide"),
     [returnPage, setReturnPage] = useState("board");
+  const simple = ["write", "rewrite", "make", "finish"].includes(page);
   const live = useRef(),
     saveTimer = useRef(),
     toastTimer = useRef(),
@@ -93,16 +99,22 @@ function App() {
     saved.current = live.current = q;
     P(q);
     J([]);
+    readyJobs(false);
     S("已保存");
     modal("");
     setReturnPage("board");
-    localStorage.setItem("jx.project", pid);
+    const resume = id || requested || localStorage.getItem("jx.project");
+    if (resume) localStorage.setItem("jx.project", pid);
     if (id && id !== requested) window.history.replaceState(null, "", "?project=" + pid);
     const idx0 = localStorage.getItem("jx.shot." + pid);
-    iSet(
-      Math.min(Math.max(0, q.shots.length - 1), idx0 === null ? (q.meta.license ? 6 : 0) : +idx0),
-    );
-    pg(q.shots.length ? "board" : "script");
+    iSet(Math.min(Math.max(0, q.shots.length - 1), idx0 === null ? 0 : +idx0));
+    if (simple) {
+      const last = localStorage.getItem("jx.view." + pid);
+      const intro = !resume || (!id && !requested && !last && q.meta.license);
+      if (intro || !q.shots.length || (!id && last === "write")) pg("write");
+      else pg(!id && ["finish", "rewrite"].includes(last) ? last : "make");
+      if (id) localStorage.removeItem("jx.view." + pid);
+    } else pg(q.shots.length ? "board" : "script");
   }
   useEffect(() => {
     open().catch((e) => notify(e.message));
@@ -130,7 +142,10 @@ function App() {
     let key = live.current?.id;
     if (!key) return;
     let list = await api("jobs/" + key);
-    if (key === live.current.id) J(list);
+    if (key === live.current.id) {
+      J(list);
+      readyJobs(true);
+    }
   }
   useEffect(() => {
     if (!p) return;
@@ -153,6 +168,10 @@ function App() {
   function go(k, sub) {
     modal("");
     if (k === "models" && page !== "models") setReturnPage(page);
+    if (["write", "rewrite", "make", "finish"].includes(k)) {
+      localStorage.setItem("jx.view." + p.id, k);
+      window.scrollTo(0, 0);
+    }
     pg(k);
     if (k === "docs") G(sub || "guide");
   }
@@ -194,7 +213,7 @@ function App() {
     );
     change({ shots: list }, copy ? "复制镜头" : "添加镜头");
     select(pos);
-    go("board");
+    if (!simple) go("board");
   }
   function move(i, j) {
     if (j < 0 || j >= p.shots.length || i === j) return;
@@ -277,7 +296,7 @@ function App() {
       if (q.id !== p.id) return;
       const cfg = slot && h.slots[slot];
       const wan = cfg?.provider === "wan";
-      if (wan && (q.shots[n] !== s || q.style !== p.style)) {
+      if (slot && (q.shots[n] !== s || q.style !== p.style || q.ratio !== p.ratio)) {
         return notify("镜头内容已变更，请重新核对");
       }
       if (slot) {
@@ -291,10 +310,16 @@ function App() {
             " · 720P · " +
             wanSeconds(s) +
             " 秒，可能产生费用。"
-          : "将把本次任务所需的文本和相关媒体发送至已配置的服务。";
+          : cfg.provider === "qwen_image"
+            ? "将第 " +
+              (n + 1) +
+              " 镜的画面描述、画风、景别和画幅发送至百炼北京。\n" +
+              cfg.model +
+              " · 生成一张首帧，可能产生费用。"
+            : "将把本次任务所需的文本和相关媒体发送至已配置的服务，可能产生费用。";
         if (!confirm(prompt + "\n" + cfg.url + "\n确认提交？")) return;
       }
-      await api("jobs", {
+      const job = await api("jobs", {
         kind,
         confirmed: !!slot,
         confirmAudio: !!(wan && s.wanAudio),
@@ -304,8 +329,17 @@ function App() {
         shot: s?.id,
         expected: slot ? h.slots[slot] : undefined,
       });
+      if (simple && (kind === "draft" || kind === "model")) {
+        localStorage.setItem(jobKey(q, slot ? s : null), job.id);
+        if (live.current.id === q.id) {
+          J((list) => [
+            { id: job.id, status: "等待", descr: "已排队" },
+            ...list.filter((j) => j.id !== job.id),
+          ]);
+          if (!slot) go("finish");
+        }
+      } else modal("jobs");
       await poll();
-      modal("jobs");
     } catch (e) {
       notify(e.message);
     }
@@ -337,10 +371,21 @@ function App() {
     G,
     docs,
     jobs,
+    jobsReady,
+    voiceLocked,
+    lockVoice,
     audit,
     returnPage,
     candidate,
     poll,
+    status,
+    simple,
+    optimize: (section) => modal("tips-" + section),
+    enableCloud: () => modal("cloud"),
+    dismissJob: (shot) => {
+      localStorage.removeItem(jobKey(p, shot));
+      J((list) => [...list]);
+    },
   };
   const Page = {
     board: Board,
@@ -364,91 +409,106 @@ function App() {
   }
   return (
     <StudioContext.Provider value={v}>
-      <div className="shell" data-ratio={p.ratio}>
-        <aside className="rail">
-          <div className="brand">
-            <img src="/static/mark.svg" />
-            <div>
-              <strong>镜序</strong>
-              <span>STUDIO</span>
-            </div>
-          </div>
-          <B kind="newProject" icon={Plus} onClick={() => modal("projects")}>
-            新建项目
-          </B>
-          <nav className="railBody" aria-label="工作台">
-            {nav.map(([k, name, I], i) => {
-              const active = page === k || (page === "continuity" && k === "board");
-              return (
-                <React.Fragment key={k}>
-                  {i === 0 && <div className="sectionLabel">制作流程</div>}
-                  {i === 5 && <div className="sectionLabel">项目工具</div>}
-                  {i === 7 && <div className="railGap" />}
-                  <button
-                    className={"nav " + (active ? "active" : "")}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => go(k)}
-                  >
-                    <I size={18} />
-                    {name}
-                    {i < 5 && (
-                      <span className="stepNum" aria-hidden="true">
-                        0{i + 1}
-                      </span>
-                    )}
-                  </button>
-                </React.Fragment>
-              );
-            })}
-          </nav>
-        </aside>
-        <div className="right">
-          <header>
-            <button className="project" title="切换或复制项目" onClick={() => modal("projects")}>
-              <FolderOpen size={18} />
-              <strong>{p.name}</strong>
-              <ChevronDown size={15} />
-            </button>
-            {p.meta.license && <span className="sampleTag">原片样例</span>}
-            <div className="spacer" />
-            {newest && (
-              <B
-                icon={Play}
-                kind="screenBtn"
-                onClick={watch}
-                title={onScreen ? "播放整集，按镜定位" : "最近合成版本 v" + newest.result.rev}
-              >
-                {onScreen ? "播放全片" : "查看 v" + newest.result.rev}
+      <div className={simple ? "flow" : "shell"} data-ratio={p.ratio}>
+        {simple ? (
+          <Flow key={p.id} />
+        ) : (
+          <>
+            <aside className="rail">
+              <div className="brand">
+                <img src="/static/mark.svg" />
+                <div>
+                  <strong>镜序</strong>
+                  <span>STUDIO</span>
+                </div>
+              </div>
+              <B kind="plain backToFlow" onClick={() => go(s ? "make" : "write")}>
+                返回简洁制作
               </B>
-            )}
-            <button
-              title="立即保存"
-              className={"save " + (status === "保存失败" ? "err" : "")}
-              onClick={() =>
-                flush()
-                  .then(() => notify("已保存到本机"))
-                  .catch(() => {})
-              }
-            >
-              <CheckCircle2 size={15} />
-              {status} · v{p.rev}
-            </button>
-            <div className="vert" />
-            <B icon={History} kind="plain" title="历史与回滚" onClick={() => modal("history")}>
-              历史
-            </B>
-            <B kind="plain" icon={ListVideo} onClick={() => modal("jobs")}>
-              任务{busy ? " (" + busy + ")" : ""}
-            </B>
-            <B kind="primary" icon={Download} onClick={() => modal("export")}>
-              导出
-            </B>
-          </header>
-          <main className={"page " + page} key={p.id + page}>
-            <Page />
-          </main>
-        </div>
-        {dialog === "screening" ? (
+              <B kind="newProject" icon={Plus} onClick={() => modal("projects")}>
+                新建项目
+              </B>
+              <nav className="railBody" aria-label="工作台">
+                {nav.map(([k, name, I], i) => {
+                  const active = page === k || (page === "continuity" && k === "board");
+                  return (
+                    <React.Fragment key={k}>
+                      {i === 0 && <div className="sectionLabel">制作流程</div>}
+                      {i === 5 && <div className="sectionLabel">项目工具</div>}
+                      {i === 7 && <div className="railGap" />}
+                      <button
+                        className={"nav " + (active ? "active" : "")}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => go(k)}
+                      >
+                        <I size={18} />
+                        {name}
+                        {i < 5 && (
+                          <span className="stepNum" aria-hidden="true">
+                            0{i + 1}
+                          </span>
+                        )}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+              </nav>
+            </aside>
+            <div className="right">
+              <header>
+                <button
+                  className="project"
+                  title="切换或复制项目"
+                  onClick={() => modal("projects")}
+                >
+                  <FolderOpen size={18} />
+                  <strong>{p.name}</strong>
+                  <ChevronDown size={15} />
+                </button>
+                {p.meta.license && <span className="sampleTag">原片样例</span>}
+                <div className="spacer" />
+                {newest && (
+                  <B
+                    icon={Play}
+                    kind="screenBtn"
+                    onClick={watch}
+                    title={onScreen ? "播放整集，按镜定位" : "最近合成版本 v" + newest.result.rev}
+                  >
+                    {onScreen ? "播放全片" : "查看 v" + newest.result.rev}
+                  </B>
+                )}
+                <button
+                  title="立即保存"
+                  className={"save " + (status === "保存失败" ? "err" : "")}
+                  onClick={() =>
+                    flush()
+                      .then(() => notify("已保存到本机"))
+                      .catch(() => {})
+                  }
+                >
+                  <CheckCircle2 size={15} />
+                  {status} · v{p.rev}
+                </button>
+                <div className="vert" />
+                <B icon={History} kind="plain" title="历史与回滚" onClick={() => modal("history")}>
+                  历史
+                </B>
+                <B kind="plain" icon={ListVideo} onClick={() => modal("jobs")}>
+                  任务{busy ? " (" + busy + ")" : ""}
+                </B>
+                <B kind="primary" icon={Download} onClick={() => modal("export")}>
+                  导出
+                </B>
+              </header>
+              <main className={"page " + page} key={p.id + page}>
+                <Page />
+              </main>
+            </div>
+          </>
+        )}
+        {dialog === "cloud" || dialog.startsWith("tips-") ? (
+          <FlowDialog key={dialog} />
+        ) : dialog === "screening" ? (
           <EpisodePlayer movie={newest} current={onScreen} />
         ) : dialog ? (
           <Dialog key={dialog} />

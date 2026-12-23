@@ -16,7 +16,7 @@ function RoleEditor({ role, close }) {
     base: active, prompt: versions[active].prompt, feedback: "", reference: "", credit: "",
   };
   const cfg = h.slots.image;
-  const wired = cfg.url && cfg.model;
+  const wired = cfg.provider === "custom" && cfg.url && cfg.model;
   const linked = p.shots
     .map((x, i) => ({ ...x, index: i }))
     .filter((x) => x.refs.includes(role.id) || x.characters.includes(role.name));
@@ -190,7 +190,7 @@ function RoleEditor({ role, close }) {
           {wired ? (
             <B icon={Sparkles} kind="primary" disabled={blocked} onClick={() => submit(true)}>生成候选图</B>
           ) : (
-            <small>未配置图像服务。可导出改稿单交给绘图工具，再导入返回的图片。
+            <small>角色改稿需自部署图像接口。也可打包改稿单，完成后导入图片。
               <button className="link" onClick={() => go("models")}>配置接口</button>
             </small>
           )}

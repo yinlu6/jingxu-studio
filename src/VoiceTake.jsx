@@ -67,14 +67,15 @@ function Timing({ src, preview }) {
   );
 }
 
-export default function VoiceTake() {
+export default function VoiceTake({ compact = false }) {
   const { p, s, h } = useStudio();
   const key = JSON.stringify([p.id, s.id, s.speaker, h.slots.speech]);
-  return <TakeEditor key={key} />;
+  return <TakeEditor key={key} compact={compact} />;
 }
 
-function TakeEditor() {
-  const { h, p, s, media, notify, go, run, change, edit } = useStudio();
+function TakeEditor({ compact }) {
+  const { h, p, s, media, notify, go, run, change, edit, enableCloud, optimize, lockVoice } =
+    useStudio();
   const cfg = h.slots.speech;
   const cloud = cfg.provider === "qwen";
   const custom = !cloud && cfg.url && cfg.model;
@@ -190,12 +191,33 @@ function TakeEditor() {
     }
   }
 
-  return (
-    <div className="stack" style={{ gap: 10 }}>
+  const locked = !!pending || (compact && !!take);
+  useEffect(() => {
+    if (!compact || !locked) return;
+    lockVoice(true);
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      lockVoice(false);
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [compact, locked, lockVoice]);
+  const canPreview = local || (cloud && h.keyPresent);
+  const upload = !pending && !take && (
+    <UploadBtn type="audio" on={(x) => media(x, "audio", s.id)}>
+      {compact ? "导入音频" : "导入配音"}
+    </UploadBtn>
+  );
+  const settings = (
+    <>
+      {compact && take && <small>先采用或放弃试听，再调整配音。</small>}
       <div className="row wrap">
         <select
           aria-label="配音方式"
-          disabled={!!pending}
+          disabled={locked}
           value={local ? "local" : "model"}
           onChange={(e) => {
             cancel();
@@ -205,17 +227,13 @@ function TakeEditor() {
           <option value="model">{custom ? "自部署配音" : "千问 · 角色配音"}</option>
           <option value="local">Windows · 本机试音</option>
         </select>
-        {!pending && !take && (
-          <UploadBtn type="audio" on={(x) => media(x, "audio", s.id)}>
-            导入配音
-          </UploadBtn>
-        )}
+        {!compact && upload}
       </div>
       {local ? (
         <div className="grid2">
           <select
             value={windowsVoice}
-            disabled={!!pending}
+            disabled={locked}
             aria-label="本机中文音色"
             onChange={(e) => {
               cancel();
@@ -229,7 +247,7 @@ function TakeEditor() {
           <select
             value={rate}
             aria-label="本机语速"
-            disabled={!!pending}
+            disabled={locked}
             onChange={(e) => {
               cancel();
               setRate(Number(e.target.value));
@@ -252,7 +270,7 @@ function TakeEditor() {
             </span>
             <select
               value={voice}
-              disabled={!!pending}
+              disabled={locked}
               onChange={(e) => {
                 cancel();
                 remember(e.target.value);
@@ -269,7 +287,7 @@ function TakeEditor() {
           <label className="field">
             <span>本句语气</span>
             <select
-              disabled={!!pending}
+              disabled={locked}
               value={Object.keys(directions).find((k) => directions[k] === instructions) || ""}
               onChange={(e) => direct(directions[e.target.value] || "")}
             >
@@ -285,11 +303,15 @@ function TakeEditor() {
             rows={2}
             value={instructions}
             on={direct}
-            disabled={!!pending}
+            disabled={locked}
             maxLength={100}
             placeholder="如前半句迟疑，停一下，最后几个字轻声追问"
           />
         </>
+      ) : compact ? (
+        <small>
+          {custom ? "音色由自部署服务设置。" : "启用云配音后，可按角色选音色、逐句调语气。"}
+        </small>
       ) : custom ? (
         <B icon={Mic} onClick={() => run("model", "speech")} disabled={!s.dialogue.trim()}>
           发送到自部署服务
@@ -302,17 +324,32 @@ function TakeEditor() {
           </B>
         </>
       )}
-      {cloud && !local && !h.keyPresent && (
+      {!compact && cloud && !local && !h.keyPresent && (
         <B kind="lit" onClick={() => go("models")}>
           未检测到密钥 · 查看启动方法
         </B>
       )}
-      {(local || (cloud && h.keyPresent)) && (
+      {compact && local && <small>本机试音需要 Windows 中文语音包。</small>}
+    </>
+  );
+  const audioNote = (
+    <small>
+      配音从镜头起点播放，替换整条原声和音效。全片配乐保留。
+      {s.audio && s.video && "若视频无声，改用视频声音后本镜将静音。"}
+    </small>
+  );
+
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      {!compact && settings}
+      {canPreview || take || pending ? (
         <>
           {!s.dialogue.trim() ? (
-            <small>先输入一句台词，再生成试听。</small>
+            !compact && <small>先输入一句台词，再生成试听。</small>
           ) : tooLong ? (
             <small>台词超过 200 字符，请先拆分。</small>
+          ) : compact ? (
+            take && <small>请先采用或放弃试听，再切换镜头。</small>
           ) : (
             <small>
               {local ? "需要 Windows 中文语音包。" : "百炼按用量计费。"}
@@ -332,7 +369,7 @@ function TakeEditor() {
                 disabled={!!pending || !s.dialogue.trim() || tooLong}
                 onClick={preview}
               >
-                {pending === "preview" ? "合成中…" : "生成试听"}
+                {pending === "preview" ? "合成中…" : compact ? "生成配音" : "生成试听"}
               </B>
             )}
             {(pending === "preview" || take) && (
@@ -340,8 +377,29 @@ function TakeEditor() {
                 {take ? "放弃试听" : "停止等待"}
               </B>
             )}
+            {compact && upload}
           </div>
         </>
+      ) : (
+        compact && (
+          <div className="row wrap">
+            {custom ? (
+              <B
+                kind="primary"
+                icon={Mic}
+                onClick={() => run("model", "speech")}
+                disabled={!s.dialogue.trim()}
+              >
+                生成配音
+              </B>
+            ) : (
+              <B kind="lit" icon={Mic} onClick={() => enableCloud()}>
+                启用云配音
+              </B>
+            )}
+            {upload}
+          </div>
+        )
       )}
       {s.audio && !take && (
         <>
@@ -354,10 +412,20 @@ function TakeEditor() {
           <Timing key={s.audio} src={s.audio} />
         </>
       )}
-      <small>
-        配音从镜头起点播放，替换整条原声和音效。全片配乐保留。
-        {s.audio && s.video && "若视频无声，改用视频声音后本镜将静音。"}
-      </small>
+      {compact ? (
+        <details className="fold">
+          <summary>优化配音</summary>
+          <div className="stack">
+            {settings}
+            {audioNote}
+            <B disabled={locked} onClick={() => optimize("voice")}>
+              配音优化指南
+            </B>
+          </div>
+        </details>
+      ) : (
+        audioNote
+      )}
     </div>
   );
 }

@@ -15,9 +15,28 @@ import {
 } from "lucide-react";
 import { useStudio, sec, len, cover, api, download, B } from "./shared";
 
+import { jobKey } from "./flowShared";
+import useAdopt from "./useAdopt";
+
 export default function Dialog() {
-  const { p, s, modal, run, flush, notify, change, edit, jobs, select, go, h, open, candidate } =
-    useStudio();
+  const {
+    p,
+    s,
+    modal,
+    run,
+    flush,
+    notify,
+    change,
+    edit,
+    jobs,
+    select,
+    go,
+    h,
+    open,
+    simple,
+    candidate,
+    dismissJob,
+  } = useStudio();
   const { dialog } = useStudio(),
     [name, N] = useState(""),
     [ratio, setRatio] = useState("9:16"),
@@ -62,63 +81,7 @@ export default function Dialog() {
       notify(e.message);
     }
   }
-  async function adopt(r, keepSound) {
-    try {
-      const latest = await flush();
-      if (latest.id !== p.id || latest.shots !== p.shots)
-        return notify("项目已变更，请重新选择候选");
-      if (
-        r.rev !== latest.rev &&
-        !confirm("此任务基于旧版本，采用后会保留当前素材作为候选。继续吗？")
-      )
-        return;
-    } catch {
-      return;
-    }
-    if (r.shots) {
-      if (
-        !confirm(
-          "采用模型规划的 " + r.shots.length + " 镜并替换现有分镜？历史中会保留之前保存的版本。",
-        )
-      )
-        return;
-      change({ shots: r.shots }, "采用模型规划");
-      select(0);
-    } else if (r.outputs) {
-      if (Object.keys(r.outputs).some((id) => !p.shots.find((x) => x.id === id)))
-        return notify("原镜头已移除，请核对历史版本");
-      change(
-        {
-          shots: p.shots.map((x) => {
-            let y = r.outputs[x.id];
-            return !y
-              ? x
-              : candidate(
-                  x,
-                  y.kind === "video"
-                    ? {
-                        video: y.url,
-                        poster: y.image || "",
-                        trim: 0,
-                        videoModel: r.model,
-                        ...(r.provider === "wan" ? { strategy: "图生视频" } : {}),
-                        ...(!x.audio && keepSound && r.originalSound
-                          ? { audio: r.originalSound }
-                          : {}),
-                      }
-                    : y.kind === "image"
-                      ? { image: y.url, poster: "" }
-                      : { audio: y.url, wanAudio: false },
-                  "采用 " + r.model + " 前",
-                );
-          }),
-        },
-        "采用模型候选",
-      );
-    }
-    if (r.outputs) select(p.shots.findIndex((x) => r.outputs[x.id]));
-    go(r.slot === "speech" ? "voice" : r.provider === "wan" ? "motion" : "board");
-  }
+  const adopt = useAdopt();
   const title = {
     projects: "项目管理",
     history: "项目历史",
@@ -141,34 +104,42 @@ export default function Dialog() {
         <div className="stack dialogBody">
           {dialog === "projects" && (
             <>
-              <div className="row">
-                <input placeholder="新项目名" value={name} onChange={(e) => N(e.target.value)} />
-                <select
-                  aria-label="新项目画幅"
-                  value={ratio}
-                  onChange={(e) => setRatio(e.target.value)}
-                >
-                  <option value="9:16">竖屏 9:16</option>
-                  <option value="16:9">横屏 16:9</option>
-                  <option value="1:1">方形 1:1</option>
-                </select>
-                <B
-                  icon={Plus}
-                  kind="primary"
-                  onClick={() => create()}
-                  disabled={!name.trim() || busy}
-                >
-                  新建项目
-                </B>
-              </div>
-              <div className="row">
-                <B icon={Copy} disabled={busy} onClick={() => create(true)}>
-                  复制当前项目
-                </B>
-                <B icon={RefreshCw} disabled={busy} onClick={() => create(false, true)}>
-                  导入全新原片样例
-                </B>
-              </div>
+              {!simple && (
+                <>
+                  <div className="row">
+                    <input
+                      placeholder="新项目名"
+                      value={name}
+                      onChange={(e) => N(e.target.value)}
+                    />
+                    <select
+                      aria-label="新项目画幅"
+                      value={ratio}
+                      onChange={(e) => setRatio(e.target.value)}
+                    >
+                      <option value="9:16">竖屏 9:16</option>
+                      <option value="16:9">横屏 16:9</option>
+                      <option value="1:1">方形 1:1</option>
+                    </select>
+                    <B
+                      icon={Plus}
+                      kind="primary"
+                      onClick={() => create()}
+                      disabled={!name.trim() || busy}
+                    >
+                      新建项目
+                    </B>
+                  </div>
+                  <div className="row">
+                    <B icon={Copy} disabled={busy} onClick={() => create(true)}>
+                      复制当前项目
+                    </B>
+                    <B icon={RefreshCw} disabled={busy} onClick={() => create(false, true)}>
+                      导入全新原片样例
+                    </B>
+                  </div>
+                </>
+              )}
               {h.projects.map((row) => (
                 <button key={row.id} className="lineitem" onClick={() => open(row.id)}>
                   <FolderOpen size={18} />
@@ -386,7 +357,16 @@ export default function Dialog() {
                       <small>候选预览为模型原片。采用后保留本镜已选的独立音轨和镜长。</small>
                     )}
                     {(r?.outputs || r?.shots) && (
-                      <B kind="primary" onClick={() => adopt(r, !omitSound[j.id])}>
+                      <B
+                        kind="primary"
+                        onClick={async () => {
+                          if (await adopt(r, !omitSound[j.id])) {
+                            const original = p.shots.find((x) => r.outputs?.[x.id]);
+                            if (original && localStorage.getItem(jobKey(p, original)) === j.id)
+                              dismissJob(original);
+                          }
+                        }}
+                      >
                         采用任务结果
                       </B>
                     )}

@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { AudioLines, BookOpen, Database, Film, Save, ArrowLeft } from "lucide-react";
+import { AudioLines, BookOpen, Database, Film, Save, ArrowLeft, Image } from "lucide-react";
 import { useStudio, api, B, Field, Head } from "./shared";
 
 const nativeTitles = {
+  image: ["分镜首帧", "千问 Image 2.0", Image],
   speech: ["角色配音", "千问 3.1", AudioLines],
   video: ["动作视频", "Wan 2.6 Flash", Film],
 };
@@ -79,6 +80,8 @@ function Provider({ slot, row, preset, put }) {
               on={(model) => put({ model })}
               hint="Plus 提供 4 个音色，Flash 提供 8 个音色。"
             />
+          ) : slot === "image" ? (
+            <small>{row.model} · 每次根据画面描述生成一张首帧。</small>
           ) : (
             <small>{row.model} · 720P · 2–15 秒。按首帧比例生成，配音驱动最短 3 秒。</small>
           )}
@@ -101,7 +104,9 @@ function Provider({ slot, row, preset, put }) {
         <p>
           {slot === "speech"
             ? "选择千问可逐句控制情绪，给同一角色固定音色。"
-            : "选择 Wan 可从一张首帧图生成连续动作。也可以导入已有视频。"}
+            : slot === "image"
+              ? "选择千问可从画面描述生成首帧，也可以导入图片。"
+              : "选择 Wan 可从一张首帧图生成连续动作。也可以导入已有视频。"}
         </p>
       )}
     </section>
@@ -169,15 +174,13 @@ export default function Models() {
         <p>
           加 <code>--cloud</code> 启动，在终端按提示输入密钥。也可以预设环境变量{" "}
           <code>{h.cloud.speech.env}</code>。密钥只放在终端，请勿粘贴到网页。
-          选择需要的服务并保存，再到「角色配音」或「动作视频」试做一镜。请求前会提示发送内容。
+          选择需要的服务并保存，再回到分镜试做一镜。请求前会提示发送内容。
         </p>
         <details className="fold">
           <summary>查看启动命令</summary>
           <div className="stack">
-            <small>Windows PowerShell · 在项目根目录运行</small>
-            <pre>{".\\.venv\\Scripts\\python.exe server.py --cloud"}</pre>
-            <small>macOS / Linux</small>
-            <pre>.venv/bin/python server.py --cloud</pre>
+            <small>在项目根目录运行</small>
+            <pre>python start.py --cloud</pre>
             <small>
               先在原终端按 Ctrl+C 停止服务，重启后刷新本页。直接输入的密钥随进程退出清除。
             </small>
@@ -185,7 +188,7 @@ export default function Models() {
         </details>
       </section>
       <details className="card fold">
-        <summary>高级设置 · 自部署生图、规划、审核与训练</summary>
+        <summary>高级设置 · 规划、审核与训练</summary>
         <div className="stack">
           <p>这些服务须支持 jingxu/1 协议。训练服务仅保存配置。自部署令牌变量名应以 JX_ 开头。</p>
           {Object.entries(cfg)
