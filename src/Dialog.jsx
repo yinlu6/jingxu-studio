@@ -20,9 +20,13 @@ export default function Dialog() {
     useStudio();
   const { dialog } = useStudio(),
     [name, N] = useState(""),
+    [ratio, setRatio] = useState("9:16"),
     [hist, L] = useState([]),
     [error, E] = useState(""),
     [busy, processing] = useState(false);
+  const [omitSound, omit] = useState({});
+  const stills = p.shots.filter((x) => !x.video && x.image);
+  const missing = p.shots.findIndex((x) => !x.video && !x.image);
   const close = () => modal("");
   useEffect(() => {
     let e = (x) => {
@@ -40,7 +44,7 @@ export default function Dialog() {
     try {
       processing(true);
       await flush();
-      let x = await api("create", { name, copy: copy ? p.id : "", sample });
+      let x = await api("create", { name, ratio, copy: copy ? p.id : "", sample });
       await open(x.id, x);
     } catch (e) {
       E(e.message);
@@ -58,11 +62,24 @@ export default function Dialog() {
       notify(e.message);
     }
   }
-  function adopt(r) {
-    if (r.rev !== p.rev && !confirm("任务基于较早的项目版本。是否保留当前版本并采用返回结果？")) return;
+  async function adopt(r, keepSound) {
+    try {
+      const latest = await flush();
+      if (latest.id !== p.id || latest.shots !== p.shots)
+        return notify("项目已变更，请重新选择候选");
+      if (
+        r.rev !== latest.rev &&
+        !confirm("此任务基于旧版本，采用后会保留当前素材作为候选。继续吗？")
+      )
+        return;
+    } catch {
+      return;
+    }
     if (r.shots) {
       if (
-        !confirm("采用模型规划的 " + r.shots.length + " 镜并替换现有分镜？历史中会保留之前保存的版本。")
+        !confirm(
+          "采用模型规划的 " + r.shots.length + " 镜并替换现有分镜？历史中会保留之前保存的版本。",
+        )
       )
         return;
       change({ shots: r.shots }, "采用模型规划");
@@ -79,10 +96,19 @@ export default function Dialog() {
               : candidate(
                   x,
                   y.kind === "video"
-                    ? { video: y.url, poster: y.image || "", trim: 0 }
+                    ? {
+                        video: y.url,
+                        poster: y.image || "",
+                        trim: 0,
+                        videoModel: r.model,
+                        ...(r.provider === "wan" ? { strategy: "图生视频" } : {}),
+                        ...(!x.audio && keepSound && r.originalSound
+                          ? { audio: r.originalSound }
+                          : {}),
+                      }
                     : y.kind === "image"
                       ? { image: y.url, poster: "" }
-                      : { audio: y.url },
+                      : { audio: y.url, wanAudio: false },
                   "采用 " + r.model + " 前",
                 );
           }),
@@ -90,7 +116,8 @@ export default function Dialog() {
         "采用模型候选",
       );
     }
-    go("board");
+    if (r.outputs) select(p.shots.findIndex((x) => r.outputs[x.id]));
+    go(r.slot === "speech" ? "voice" : r.provider === "wan" ? "motion" : "board");
   }
   const title = {
     projects: "项目管理",
@@ -106,7 +133,7 @@ export default function Dialog() {
         if (e.target === e.currentTarget) close();
       }}
     >
-      <section className="dialog">
+      <section className="dialog" role="dialog" aria-label={title} aria-modal="true">
         <div className="between">
           <h2>{title}</h2>
           <B icon={X} title="关闭" kind="plain" onClick={close} />
@@ -116,7 +143,21 @@ export default function Dialog() {
             <>
               <div className="row">
                 <input placeholder="新项目名" value={name} onChange={(e) => N(e.target.value)} />
-                <B icon={Plus} kind="primary" onClick={() => create()} disabled={!name.trim() || busy}>
+                <select
+                  aria-label="新项目画幅"
+                  value={ratio}
+                  onChange={(e) => setRatio(e.target.value)}
+                >
+                  <option value="9:16">竖屏 9:16</option>
+                  <option value="16:9">横屏 16:9</option>
+                  <option value="1:1">方形 1:1</option>
+                </select>
+                <B
+                  icon={Plus}
+                  kind="primary"
+                  onClick={() => create()}
+                  disabled={!name.trim() || busy}
+                >
                   新建项目
                 </B>
               </div>
@@ -163,17 +204,53 @@ export default function Dialog() {
                 输出 {p.ratio}　·　{p.shots.length} 镜　·　{sec(len(p.shots))} 秒　·　已审{" "}
                 {p.shots.filter((x) => x.review === "通过").length} 镜
               </p>
+              {missing >= 0 && (
+                <div className="warning">
+                  第 {missing + 1} 镜还没有画面，暂时无法合成。
+                  <button
+                    className="link"
+                    onClick={() => {
+                      select(missing);
+                      go("board");
+                    }}
+                  >
+                    去添加素材
+                  </button>
+                </div>
+              )}
+              {!!stills.length && (
+                <div className="warning">
+                  {stills.length} 镜只有图片，预览时会静止。合成不会生成人物动作。
+                  <button
+                    className="link"
+                    onClick={() => {
+                      select(p.shots.indexOf(stills[0]));
+                      go("motion");
+                    }}
+                  >
+                    去生成视频
+                  </button>
+                </div>
+              )}
               {p.meta.kind === "motion-comic" && (
                 <div className="stack">
                   <label className="row">
-                    <input type="checkbox" checked={p.meta.burnCaptions !== false}
+                    <input
+                      type="checkbox"
+                      checked={p.meta.burnCaptions !== false}
                       onChange={(e) => {
-                        const burnCaptions=e.target.checked;
-                        change((q) => ({...q, meta:{...q.meta, burnCaptions}}), "切换合成字幕");
-                      }} />
+                        const burnCaptions = e.target.checked;
+                        change(
+                          (q) => ({ ...q, meta: { ...q.meta, burnCaptions } }),
+                          "切换合成字幕",
+                        );
+                      }}
+                    />
                     合成时将对白字幕写入画面
                   </label>
-                  <small>取消勾选可导出无对白字幕版。两种版本均保留原片字卡，并单独输出 SRT。</small>
+                  <small>
+                    取消勾选可导出无对白字幕版。两种版本均保留原片字卡，并单独输出 SRT。
+                  </small>
                 </div>
               )}
               {[
@@ -196,7 +273,15 @@ export default function Dialog() {
                   FileArchive,
                 ],
               ].map(([k, t, d, I]) => (
-                <button key={k} className="lineitem" onClick={() => run(k)}>
+                <button
+                  key={k}
+                  className="lineitem"
+                  onClick={() => run(k)}
+                  disabled={
+                    k !== "project" &&
+                    (!p.shots.length || missing >= 0 || (k === "final" && !!stills.length))
+                  }
+                >
                   <I size={21} />
                   <div className="grow">
                     <b>{t}</b>
@@ -225,8 +310,20 @@ export default function Dialog() {
                       <small>{j.created}</small>
                     </div>
                     <p className={j.status === "失败" ? "err" : ""}>{j.descr}</p>
+                    {r?.warnings?.length > 0 && (
+                      <div className="warning">
+                        {r.warnings.map((text, i) => (
+                          <div key={i}>{text}</div>
+                        ))}
+                      </div>
+                    )}
                     {r?.mp4 && (
-                      <video className="qcVideo" controls preload="metadata" src={"/exports/" + r.mp4} />
+                      <video
+                        className="qcVideo"
+                        controls
+                        preload="metadata"
+                        src={"/exports/" + r.mp4}
+                      />
                     )}
                     {r && (
                       <div className="row wrap">
@@ -275,8 +372,21 @@ export default function Dialog() {
                           )}
                         </div>
                       ))}
+                    {r?.originalSound && !p.shots.some((x) => r.outputs[x.id] && x.audio) && (
+                      <label className="row check">
+                        <input
+                          type="checkbox"
+                          checked={!omitSound[j.id]}
+                          onChange={(e) => omit({ ...omitSound, [j.id]: !e.target.checked })}
+                        />
+                        沿用生成前的原声与音效（已在本机提取）
+                      </label>
+                    )}
+                    {r?.provider === "wan" && (
+                      <small>候选预览为模型原片。采用后保留本镜已选的独立音轨和镜长。</small>
+                    )}
                     {(r?.outputs || r?.shots) && (
-                      <B kind="primary" onClick={() => adopt(r)}>
+                      <B kind="primary" onClick={() => adopt(r, !omitSound[j.id])}>
                         采用任务结果
                       </B>
                     )}
@@ -297,6 +407,7 @@ export default function Dialog() {
                     ) : (
                       x.image && <img className="thumb" src={x.image} />
                     )}
+                    {x.audio && <audio controls preload="none" src={x.audio} />}
                     <p>{x.prompt}</p>
                     <small>{x.when}</small>
                     {i > 0 && (

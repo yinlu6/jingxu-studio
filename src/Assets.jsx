@@ -226,7 +226,7 @@ function RoleEditor({ role, close }) {
 }
 
 export default function Assets() {
-  const { p, s, n, go, change, edit, audit, notify } = useStudio(),
+  const { p, s, n, go, change, edit, audit, notify, media } = useStudio(),
     [filter, F] = useState(""),
     [kind, K] = useState("角色"),
     [name, N] = useState(""),
@@ -283,7 +283,7 @@ export default function Assets() {
   }
   return (
     <div className="content">
-      <Head title="资产与状态" desc="按角色、道具、场景文字匹配排序。只把主动锁定的参考图送入当前镜头。">
+      <Head title="角色素材" desc="为当前镜头选择首帧。锁定的额外参考图供自部署服务使用。">
         {s && <ShotNav />}
       </Head>
       <div className="assetLayout">
@@ -326,6 +326,15 @@ export default function Assets() {
                     <br />
                     {a.hits.length ? "匹配 " + a.hits.join("、") : "无相同标签"}
                   </div>
+                  {s && a.image && (
+                    <B disabled={s.image === a.image} onClick={() => {
+                      if (s.image && !confirm("更换本镜首帧？原图保存在镜头版本中，已有视频不变。")) return;
+                      media({ url: a.image }, "image");
+                      go("board");
+                    }}>
+                      {s.image === a.image ? "当前首帧" : "用作首帧"}
+                    </B>
+                  )}
                   <B
                     icon={Pin}
                     kind={s?.refs.includes(a.id) ? "lit" : ""}
@@ -390,7 +399,7 @@ export default function Assets() {
           <section className="card stack">
             <h3>本镜开始前</h3>
             <StateList data={audit.shots[n]?.prior} />
-            <B onClick={() => go("board", 2)} icon={ArrowRight}>
+            <B onClick={() => go("continuity")} icon={ArrowRight}>
               编辑入镜与离镜状态
             </B>
           </section>

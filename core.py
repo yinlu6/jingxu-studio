@@ -154,7 +154,11 @@ def split_story(story, mode="sentence"):
                 ('"', '"'),
             ]
             dialogue = (content[1:-1] if quoted else content) if speaker else ""
-            result.append(shot(block, speaker=speaker, dialogue=dialogue))
+            # Do not keep a second copy of a spoken line in the visual prompt
+            # after the creator replaces the description with physical action.
+            result.append(
+                shot(block, speaker=speaker, dialogue=dialogue, prompt="" if speaker else block)
+            )
             if quoted:
                 speaker = ""
             if len(result) > 1000:
@@ -173,6 +177,8 @@ def project(name, story="", mode="sentence"):
         style="",
         bgm="",
         bgmGain=0.16,
+        normalizeVoice=True,
+        duckMusic=True,
         rights="",
         credit="",
         source="",
@@ -451,6 +457,9 @@ def check_project(p):
         raise ValueError("画幅不正确")
     if type(p.get("bgmGain")) not in (int, float) or not 0 <= p["bgmGain"] <= 1:
         raise ValueError("配乐音量无效")
+    for flag in ("normalizeVoice", "duckMusic"):
+        if flag in p:
+            require_fields(p, **{flag: bool})
     if len(dump(p)) > 8000000:
         raise ValueError("项目记录超过 8 MB，建议分集建项目")
     ids = set()
@@ -470,6 +479,10 @@ def check_project(p):
             audio=str,
             candidates=list,
         )
+        if "wanAudio" in s:
+            require_fields(s, wanAudio=bool)
+        if "voiceDirection" in s:
+            require_fields(s, voiceDirection=str)
         if s["id"] in ids or not re.fullmatch(r"[0-9a-f]{16}", s["id"]):
             raise ValueError("重复或异常的镜头编号")
         ids.add(s["id"])

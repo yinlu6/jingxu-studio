@@ -5,7 +5,8 @@ import {
   Images,
   ScanEye,
   Clapperboard,
-  Database,
+  AudioLines,
+  Film,
   Blocks,
   BookOpen,
   Plus,
@@ -19,14 +20,15 @@ const StudioContext = createContext(),
   useStudio = () => useContext(StudioContext),
   uid = () => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 const nav = [
-  ["board", "分镜工作台", PanelsTopLeft],
   ["script", "剧本拆解", FileText],
-  ["assets", "资产与状态", Images],
-  ["qc", "审片与修订", ScanEye],
-  ["edit", "剪辑与合成", Clapperboard],
-  ["train", "训练中心", Database],
-  ["models", "模型接口", Blocks],
-  ["docs", "研究与手册", BookOpen],
+  ["board", "分镜画面", PanelsTopLeft],
+  ["voice", "角色配音", AudioLines],
+  ["motion", "动作视频", Film],
+  ["edit", "剪辑合成", Clapperboard],
+  ["assets", "角色素材", Images],
+  ["qc", "审片检查", ScanEye],
+  ["models", "模型设置", Blocks],
+  ["docs", "使用指南", BookOpen],
 ];
 const dims = [
   "身份",
@@ -48,6 +50,7 @@ const sec = (n) => Number((+n || 0).toFixed(2)),
   tc = (t) =>
     pad(Math.floor(t / 60)) + ":" + pad(Math.floor(t % 60)) + "." + pad(Math.floor((t % 1) * 100)),
   len = (a) => a.reduce((x, s) => x + Number(s.duration), 0);
+const wanSeconds = (s) => Math.max(s.wanAudio ? 3 : 2, Math.ceil(s.duration));
 const cover = (s) => s?.poster || s?.image;
 const filetypes = {
   image: ".png,.jpg,.jpeg,.webp",
@@ -87,7 +90,11 @@ function download(name, object) {
 }
 function B({ icon: I, children, kind = "", ...props }) {
   return (
-    <button className={"btn " + kind + (!children ? " icon" : "")} {...props}>
+    <button
+      aria-label={!children ? props.title : undefined}
+      className={"btn " + kind + (!children ? " icon" : "")}
+      {...props}
+    >
       {I && <I size={16} />}
       {children}
     </button>
@@ -271,6 +278,7 @@ export {
   tc,
   len,
   cover,
+  wanSeconds,
   api,
   download,
   B,

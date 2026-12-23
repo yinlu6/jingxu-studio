@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import {
   ChevronDown,
-  ChevronRight,
+  Plus,
   CheckCircle2,
   History,
   Download,
@@ -9,7 +9,7 @@ import {
   ListVideo,
   Play,
 } from "lucide-react";
-import { StudioContext, uid, nav, len, api, B } from "./shared";
+import { StudioContext, uid, nav, len, api, B, wanSeconds } from "./shared";
 
 import { createRoot } from "react-dom/client";
 import Board from "./Board";
@@ -34,7 +34,7 @@ function App() {
     [jobs, J] = useState([]),
     [audit, A] = useState({ shots: [], world: {} }),
     [guide, G] = useState("guide"),
-    [tab, Tab] = useState(0);
+    [returnPage, setReturnPage] = useState("board");
   const live = useRef(),
     saveTimer = useRef(),
     toastTimer = useRef(),
@@ -57,7 +57,7 @@ function App() {
   }
   async function flush() {
     clearTimeout(saveTimer.current);
-    if (pending.current) await pending.current;
+    while (pending.current) await pending.current;
     if (live.current === saved.current) return live.current;
     const q = live.current;
     S("保存中");
@@ -85,19 +85,23 @@ function App() {
     const hh = await api("home");
     H(hh);
     const requested = new URLSearchParams(location.search).get("project");
-    const pid = [id, requested, localStorage.getItem("jx.project")]
-      .find((x) => hh.projects.some((y) => y.id === x)) || hh.projects[0].id;
+    const pid =
+      [id, requested, localStorage.getItem("jx.project")].find((x) =>
+        hh.projects.some((y) => y.id === x),
+      ) || hh.projects[0].id;
     const q = ready || (await api("project/" + pid));
     saved.current = live.current = q;
     P(q);
     J([]);
     S("已保存");
     modal("");
-    Tab(0);
+    setReturnPage("board");
     localStorage.setItem("jx.project", pid);
     if (id && id !== requested) window.history.replaceState(null, "", "?project=" + pid);
     const idx0 = localStorage.getItem("jx.shot." + pid);
-    iSet(Math.min(Math.max(0, q.shots.length - 1), idx0 === null ? (q.meta.license ? 6 : 0) : +idx0));
+    iSet(
+      Math.min(Math.max(0, q.shots.length - 1), idx0 === null ? (q.meta.license ? 6 : 0) : +idx0),
+    );
     pg(q.shots.length ? "board" : "script");
   }
   useEffect(() => {
@@ -130,7 +134,7 @@ function App() {
   }
   useEffect(() => {
     if (!p) return;
-    poll();
+    poll().catch((e) => notify(e.message));
     let t = setInterval(
       () => poll().catch(() => {}),
       jobs.some((j) => ["运行", "等待"].includes(j.status)) ? 1050 : 6000,
@@ -148,9 +152,9 @@ function App() {
   }
   function go(k, sub) {
     modal("");
+    if (k === "models" && page !== "models") setReturnPage(page);
     pg(k);
     if (k === "docs") G(sub || "guide");
-    if (k === "board") Tab(sub || 0);
   }
   function modify(id, patch, label = "编辑镜头", invalidate = true) {
     change(
@@ -198,7 +202,11 @@ function App() {
       [item] = list.splice(i, 1);
     list.splice(j, 0, item);
     change(
-      { shots: list.map((x, k) => (k >= Math.min(i, j) ? { ...x, review: "待审", train: false } : x)) },
+      {
+        shots: list.map((x, k) =>
+          k >= Math.min(i, j) ? { ...x, review: "待审", train: false } : x,
+        ),
+      },
       "调整镜序 · 后续待复审",
     );
     select(j);
@@ -210,6 +218,8 @@ function App() {
       endImage: x.endImage,
       poster: x.poster,
       audio: x.audio,
+      wanAudio: !!x.wanAudio,
+      videoModel: x.videoModel || "",
       duration: x.duration,
       trim: x.trim,
       prompt: x.prompt,
@@ -236,10 +246,18 @@ function App() {
     if (p.id !== live.current.id) return;
     const patch =
       key === "video"
-        ? { video: m.url, poster: m.image || "", duration: m.seconds || s.duration, trim: 0 }
+        ? {
+            video: m.url,
+            poster: m.image || "",
+            duration: m.seconds || s.duration,
+            trim: 0,
+            videoModel: "",
+          }
         : key === "image"
           ? { image: m.url, poster: "" }
-          : { [key]: m.url };
+          : key === "audio"
+            ? { audio: m.url, wanAudio: false }
+            : { [key]: m.url };
     change(
       (q) => ({
         ...q,
@@ -254,15 +272,32 @@ function App() {
       go("models");
       return;
     }
-    if (
-      slot &&
-      !confirm("将把当前任务所需的文本和相关媒体发送至你配置的 " + h.slots[slot].url + "，继续吗？")
-    )
-      return;
     try {
-      let q = await flush();
+      const q = await flush();
+      if (q.id !== p.id) return;
+      const cfg = slot && h.slots[slot];
+      const wan = cfg?.provider === "wan";
+      if (wan && (q.shots[n] !== s || q.style !== p.style)) {
+        return notify("镜头内容已变更，请重新核对");
+      }
+      if (slot) {
+        const prompt = wan
+          ? "将第 " +
+            (n + 1) +
+            " 镜的首帧、动作描述、提示词、站位、运镜和画风发送至百炼北京。" +
+            (s.wanAudio ? "另将本镜配音上传至百炼临时存储，用于驱动口型。" : "不上传声音。") +
+            "\n" +
+            cfg.model +
+            " · 720P · " +
+            wanSeconds(s) +
+            " 秒，可能产生费用。"
+          : "将把本次任务所需的文本和相关媒体发送至已配置的服务。";
+        if (!confirm(prompt + "\n" + cfg.url + "\n确认提交？")) return;
+      }
       await api("jobs", {
         kind,
+        confirmed: !!slot,
+        confirmAudio: !!(wan && s.wanAudio),
         pid: q.id,
         rev: q.rev,
         slot,
@@ -303,13 +338,15 @@ function App() {
     docs,
     jobs,
     audit,
-    tab,
-    Tab,
+    returnPage,
     candidate,
     poll,
   };
   const Page = {
     board: Board,
+    motion: Board,
+    voice: Board,
+    continuity: Board,
     script: Script,
     assets: Assets,
     qc: QC,
@@ -336,37 +373,38 @@ function App() {
               <span>STUDIO</span>
             </div>
           </div>
-          <div className="railBody">
-            {nav.map(([k, name, I], i) => (
-              <React.Fragment key={k}>
-                {[0, 5].includes(i) && (
-                  <div className="sectionLabel">{i ? "系统与数据" : "制作空间"}</div>
-                )}
-                <button className={"nav " + (page === k ? "active" : "")} onClick={() => go(k)}>
-                  <I size={18} />
-                  {name}
-                </button>
-              </React.Fragment>
-            ))}
-          </div>
-          <button className="offline" onClick={() => go("models")}>
-            <i></i>
-            <div>
-              <b>本地服务运行中</b>
-              <small>
-                {Object.values(h.slots)
-                  .slice(0, -1)
-                  .filter((x) => x.url && x.model).length
-                  ? "已填写模型配置"
-                  : "尚未连接模型"}
-              </small>
-            </div>
-            <ChevronRight size={14} />
-          </button>
+          <B kind="newProject" icon={Plus} onClick={() => modal("projects")}>
+            新建项目
+          </B>
+          <nav className="railBody" aria-label="工作台">
+            {nav.map(([k, name, I], i) => {
+              const active = page === k || (page === "continuity" && k === "board");
+              return (
+                <React.Fragment key={k}>
+                  {i === 0 && <div className="sectionLabel">制作流程</div>}
+                  {i === 5 && <div className="sectionLabel">项目工具</div>}
+                  {i === 7 && <div className="railGap" />}
+                  <button
+                    className={"nav " + (active ? "active" : "")}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => go(k)}
+                  >
+                    <I size={18} />
+                    {name}
+                    {i < 5 && (
+                      <span className="stepNum" aria-hidden="true">
+                        0{i + 1}
+                      </span>
+                    )}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </nav>
         </aside>
         <div className="right">
           <header>
-            <button className="project" onClick={() => modal("projects")}>
+            <button className="project" title="切换或复制项目" onClick={() => modal("projects")}>
               <FolderOpen size={18} />
               <strong>{p.name}</strong>
               <ChevronDown size={15} />
@@ -374,8 +412,12 @@ function App() {
             {p.meta.license && <span className="sampleTag">原片样例</span>}
             <div className="spacer" />
             {newest && (
-              <B icon={Play} kind="screenBtn" onClick={watch}
-                 title={onScreen ? "播放整集，按镜定位" : "最近合成版本 v" + newest.result.rev}>
+              <B
+                icon={Play}
+                kind="screenBtn"
+                onClick={watch}
+                title={onScreen ? "播放整集，按镜定位" : "最近合成版本 v" + newest.result.rev}
+              >
                 {onScreen ? "播放全片" : "查看 v" + newest.result.rev}
               </B>
             )}
@@ -408,9 +450,11 @@ function App() {
         </div>
         {dialog === "screening" ? (
           <EpisodePlayer movie={newest} current={onScreen} />
-        ) : dialog ? <Dialog key={dialog} /> : null}
+        ) : dialog ? (
+          <Dialog key={dialog} />
+        ) : null}
         {toast && (
-          <div className="toast" onClick={() => T("")}>
+          <div className="toast" role="status" onClick={() => T("")}>
             {toast}
           </div>
         )}

@@ -1,7 +1,7 @@
 .btn.screenBtn {
-  color: #231d38; background: #c5b4ff; border-color: #c5b4ff; font-weight: 650; white-space: nowrap;
+  color: #281b12; background: #ffa46e; border-color: #ffa46e; font-weight: 650; white-space: nowrap;
 }
-.btn.screenBtn:hover { color: #231d38; background: #e0d6ff; border-color: #e0d6ff; }
+.btn.screenBtn:hover { color: #281b12; background: #ffbd95; border-color: #ffbd95; }
 .btn.screenBtn svg { fill: currentColor; }
 .shell[data-ratio="9:16"] .shotcard img,
 .shell[data-ratio="9:16"] .asset img { object-fit: contain; background: #0b0d11; }
@@ -34,8 +34,8 @@
   text-align: left; padding: 9px; border: 1px solid transparent; border-radius: 11px;
 }
 .jxCues > button:hover { background: var(--card); }
-.jxCues > button[aria-current="true"] { background: #302842; border-color: #8b77c9; }
-.jxCues > button[aria-current="true"] small { color: #cebaff; }
+.jxCues > button[aria-current="true"] { background: #392a22; border-color: #de8f5e; }
+.jxCues > button[aria-current="true"] small { color: #ffba91; }
 .jxCues img { flex-shrink: 0; width: 45px; height: 80px; object-fit: contain; border-radius: 5px; background: #07080c; }
 .jxCues span { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .jxCues strong,.jxCues em { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
